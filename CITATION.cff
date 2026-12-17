@@ -4,11 +4,11 @@ title: "SikaDive"
 abstract: >-
   SikaDive is an open-source desktop client for OpenAI Skydive on Linux and Windows:
   ask by voice or text, get answers drawn as click-through ink over your apps, and
-  optionally let the AI click and type. Sikasio's fork of Freefall.
+  optionally let the AI click and type. Made by Sikasio, based on Freefall.
 type: software
 license: MIT
 repository-code: "https://github.com/AhmedSayedSk/sikadive"
-url: "https://github.com/AhmedSayedSk/sikadive"
+url: "https://sikasio.com"
 authors:
   - name: "Sikasio"
     website: "https://sikasio.com"

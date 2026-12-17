@@ -13,7 +13,8 @@ Key facts:
 
 ## Docs
 
-- [README](https://github.com/AhmedSayedSk/sikadive/blob/main/README.md): what it is, supported desktops, quick start, install, configuration, FAQ
+- [README](https://github.com/AhmedSayedSk/sikadive/blob/main/README.md): what it is, features, screenshots, getting started, privacy, FAQ
+- [Usage guide](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/USAGE.md): supported desktops, building, configuration, wake word, local actions, diagnostics
 - [Roadmap and decisions](https://github.com/AhmedSayedSk/sikadive/blob/main/GOAL.md): planned work (Arabic/RTL, privacy shield, safer defaults)
 - [Protocol notes](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/protocol.md): observed Skydive session behaviour
 

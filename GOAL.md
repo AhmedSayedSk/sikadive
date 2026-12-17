@@ -79,14 +79,21 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
 - [x] Window title, tray, sign-in text, README header and desktop entry say SikaDive; "forked from Freefall" credit
 - [x] Credit + MIT licence kept intact
 - [ ] `packaging/` icons, desktop file and AppStream metadata for the SikaDive name
+- [x] SikaDive README (banner that reads on light and dark GitHub, features, own screenshots and demo,
+      privacy, FAQ); upstream reference moved to `docs/USAGE.md`; Sikasio line added to LICENSE
+- [x] Demo overlay text says SikaDive
+- [x] Screenshot pipeline: `tools/sikadive/shots.sh` — private Xvfb desktop for the bar, private
+      headless Sway for the ink demo; nothing from a real desktop is captured
+- [ ] Panel redesign — four options on the design canvas, waiting for a pick
 
 ### Phase 3 — Bigger, clearer UI
 - [x] UI size setting: 100 / 115 / 130 / 150 %, default 130 % (`ui_scale` in config.toml)
 - [x] Layout B: status chip, conversation bubbles, larger prompt row, Codex usage meter
-- [ ] Collapsed pill restyle to match B; Basic / Advanced settings split; show shared window + control state
+- [ ] Collapsed pill restyle to match B (its prompt is cut to "Ask Skydiv…" at 130 %); Basic / Advanced settings split; show shared window + control state
 
 ### SEO / GEO
 - [x] GitHub description + 20 topics; README "What is SikaDive?" + FAQ; `llms.txt`; `CITATION.cff`
+- [x] GitHub About: homepage https://sikasio.com, description markets SikaDive (credit stays in README + LICENSE)
 - [ ] Upload `docs/images/sikadive-social-preview.png` in GitHub Settings → Social preview (web only)
 - [ ] A GitHub Pages site (landing + demo) once the first SikaDive release ships
 

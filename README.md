@@ -1,19 +1,45 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="src/brand/wordmark-dark.svg">
-  <img src="src/brand/wordmark.svg" width="284" alt="Freefall">
+  <source media="(prefers-color-scheme: dark)" srcset="src/brand/wordmark-dark.png">
+  <img src="src/brand/wordmark.png" width="300" alt="SikaDive logo — an ink-stroke S ending in a mouse cursor">
 </picture>
 
-### Native Linux, Windows, and Android client for OpenAI Skydive
+### SikaDive — open-source desktop AI screen assistant for OpenAI Skydive on Linux and Windows
 
-[![CI](https://github.com/colonelpanic8/freefall/actions/workflows/ci.yml/badge.svg)](https://github.com/colonelpanic8/freefall/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/colonelpanic8/freefall?color=096BFA)](https://github.com/colonelpanic8/freefall/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+*By [Sikasio](https://sikasio.com) · forked from [Freefall](https://github.com/colonelpanic8/freefall) by Ivan Malison (MIT)*
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-00e0bd.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202024-orange.svg)](Cargo.toml)
-[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-informational.svg)](#supported-environments)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-067a68.svg)](#supported-environments)
+[![Fork of Freefall](https://img.shields.io/badge/fork%20of-colonelpanic8%2Ffreefall-04342c.svg)](https://github.com/colonelpanic8/freefall)
 
-**[Watch the 19-second demo](https://colonelpanic8.github.io/freefall/)** · **[Try the ink in your browser](https://colonelpanic8.github.io/freefall/#try)** · **[Download Latest](https://github.com/colonelpanic8/freefall/releases/latest)** · **[More demos](#demos)** · **[Quick Start](#quick-start)** · **[Android App](#android)** · **[Protocol Notes](docs/protocol.md)**
+**[What is SikaDive?](#what-is-sikadive)** · **[FAQ](#faq)** · **[Quick Start](#quick-start)** · **[Supported desktops](#supported-environments)** · **[Upstream demo](https://colonelpanic8.github.io/freefall/)** · **[Protocol Notes](docs/protocol.md)**
+
+</div>
+
+## What is SikaDive?
+
+**SikaDive is a free, open-source desktop client that connects your computer to OpenAI Skydive, an AI
+assistant that watches your screen.** You ask a question by voice or text; SikaDive streams the window
+you choose to Skydive and draws the answer — circles, arrows, boxes and notes — directly over the app
+you are using. You can click straight through the drawings, and you can let the AI click, scroll and
+type for you. It runs on Linux (GNOME, KDE Plasma, Hyprland, Sway, X11) and Windows, signs in with your
+own ChatGPT / Codex account, and is written in Rust.
+
+SikaDive is Sikasio's fork of [Freefall](https://github.com/colonelpanic8/freefall). It keeps everything
+Freefall does and adds:
+
+- **A bigger, clearer control bar** — 130 % UI size by default (100–150 % in Settings) and the Sikasio dark theme.
+- **A conversation view** — your questions and Skydive's answers as chat bubbles, not only in the raw log.
+- **A live status chip** (Ready · Connecting · Live) and a **Codex usage meter** in the bar.
+- Roadmap: Arabic/RTL text, an "always hide" list for private apps, safer defaults — see [GOAL.md](GOAL.md).
+
+> [!NOTE]
+> SikaDive and Freefall are unofficial: neither is made or endorsed by OpenAI. Skydive is an OpenAI service;
+> live sessions use your ChatGPT account's quota.
+
+<div align="center">
 
 <br>
 
@@ -490,3 +516,46 @@ just test-live --conversation --record
 just test-live --paint lake --record
 just test-live --web haiku --record
 ```
+
+## FAQ
+
+### What is SikaDive?
+SikaDive is a free, open-source (MIT) desktop client for OpenAI Skydive, made by Sikasio and forked from
+Freefall. It lets an AI assistant see the window you share, answer by voice or text, draw click-through
+annotations over your apps, and optionally click and type for you on Linux and Windows.
+
+### What is OpenAI Skydive?
+Skydive is an OpenAI service that watches a shared screen in real time and replies with speech, text,
+on-screen ink and computer actions. It is reached with a ChatGPT / Codex account that has access to it.
+SikaDive is one way to use it from a Linux or Windows desktop.
+
+### Is SikaDive official or made by OpenAI?
+No. SikaDive (and Freefall, which it is forked from) are independent, unofficial open-source projects.
+They talk to an undocumented service, so a change on OpenAI's side can break them until they are updated.
+
+### How is SikaDive different from Freefall?
+SikaDive keeps all of Freefall's features and protocol code and adds a redesigned control bar: a 130 %
+default UI size, a conversation view with chat bubbles, a live status chip, a Codex usage meter and the
+Sikasio theme and logo. Upstream fixes from Freefall are merged regularly.
+
+### Which desktops does SikaDive support?
+Linux on GNOME, KDE Plasma, Hyprland, Sway, niri and X11 (Wayland and X11), and Windows 10/11. The Android
+app from Freefall is included in `android/`. See [Supported environments](#supported-environments).
+
+### What does SikaDive send to OpenAI?
+Only during a live session: the video of the screen or window you chose in the system share dialog, your
+microphone audio if it is on, and your typed prompts. Your sign-in token goes only to `auth.openai.com`
+and `chatgpt.com`. Close or avoid sharing windows with private data.
+
+### Can the AI control my mouse and keyboard?
+Only if you allow remote control in the system dialog when you connect. Press **Esc Esc** at any time
+to stop the session and release all held input immediately.
+
+### Does SikaDive cost money?
+SikaDive itself is free. Skydive sessions use the quota of your own ChatGPT / Codex plan; the bar shows
+how much of it is used.
+
+### Who maintains SikaDive?
+[Sikasio](https://sikasio.com) maintains this fork at
+[github.com/AhmedSayedSk/sikadive](https://github.com/AhmedSayedSk/sikadive). Freefall is by
+[Ivan Malison](https://github.com/colonelpanic8); its MIT licence and credit are kept in full.

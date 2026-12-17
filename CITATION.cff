@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use or reference SikaDive, please cite it as below."
+title: "SikaDive"
+abstract: >-
+  SikaDive is an open-source desktop client for OpenAI Skydive on Linux and Windows:
+  ask by voice or text, get answers drawn as click-through ink over your apps, and
+  optionally let the AI click and type. Sikasio's fork of Freefall.
+type: software
+license: MIT
+repository-code: "https://github.com/AhmedSayedSk/sikadive"
+url: "https://github.com/AhmedSayedSk/sikadive"
+authors:
+  - name: "Sikasio"
+    website: "https://sikasio.com"
+  - family-names: "Malison"
+    given-names: "Ivan"
+    alias: "colonelpanic8"
+keywords:
+  - OpenAI Skydive
+  - AI screen assistant
+  - computer use
+  - desktop assistant
+  - screen annotation
+  - Linux
+  - Wayland
+  - GNOME
+  - Rust
+references:
+  - type: software
+    title: "Freefall"
+    authors:
+      - family-names: "Malison"
+        given-names: "Ivan"
+    repository-code: "https://github.com/colonelpanic8/freefall"
+    license: MIT

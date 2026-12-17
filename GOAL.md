@@ -1,0 +1,104 @@
+# GOAL — SikaDive (our fork of Freefall)
+
+**Goal:** turn Freefall into **SikaDive** — Sikasio's own client for OpenAI Skydive — with a bigger,
+clearer UI, Arabic support and safer defaults, while it stays easy to pull upstream fixes from
+[colonelpanic8/freefall](https://github.com/colonelpanic8/freefall). Every screen and the README say
+"forked from Freefall" and keep its MIT licence and author credit.
+
+- Fork: <https://github.com/AhmedSayedSk/sikadive> · remotes `origin` (this fork) and `upstream`
+  (the original), based on upstream `431509c` (v0.11.1).
+- Build: `tools/sikadive/build.sh` (Docker, same packages as upstream CI).
+- Logo concepts: `branding/sikadive/sikadive-logo-1..4.png`.
+
+## Decisions (2026-12-17)
+
+- [x] Control bar layout: **B — spotlight with conversation** (status chip for what is shared,
+      conversation with RTL Arabic, large input + mic + Send, Codex usage meter, Esc Esc).
+- [x] Logo: **1 — ink-stroke S ending in a cursor** (`branding/sikadive/sikadive-logo-1.png`)
+- [x] Name: **SikaDive**; GitHub repo renamed to `sikadive`
+
+## Ground rules for the fork
+
+- Rename the **brand layer only** (window title, wordmark, icon, About, README, desktop entry).
+  Keep the binary names, config paths (`~/.config/freefall`) and crate name, so upstream merges stay clean.
+- Never push to upstream or open PRs there unless asked. No AI attribution in commits.
+- Run it sandboxed (bubblewrap with its own home and a filtered D-Bus); never give it the real home.
+- Every build: `cargo fmt --check`, `cargo clippy -D warnings`, the 411 Rust + 42 Kotlin tests.
+
+## Findings from the review (2026-12-17)
+
+### UI
+1. **Text is small** — the bar draws at 12–14 px (`FontId::proportional(12.0/12.5/14.0)` across
+   `src/bar.rs`) and has no UI-scale setting. On a 1080p+ screen the collapsed bar reads "Ask Skydiv…".
+2. **Settings mix everyday and expert options** — "Portal input auto/eis/dbus", capture FPS and
+   Hyprland monitors sit beside theme and reasoning. Needs Basic / Advanced.
+3. **No conversation view** — replies show only as ink or in the raw Log; nothing to scroll back to.
+4. **No quota display** — the app already reads `wham/usage` (plan, % used) in `--doctor` but the bar never shows it.
+5. **No live "what is shared / is control allowed" status** in the bar.
+6. **Arabic is likely broken in the bar** — eframe is built with `default_fonts` only (no Arabic
+   glyphs) and egui does no bidi/shaping. To confirm on the first build. (`cosmic-text` is already a
+   dependency for ink, so ink labels may shape correctly.)
+7. **`src/bar.rs` is one 10,070-line file** — every UI change is risky; split by panel.
+
+### Expected issues / risks
+8. **Undocumented service + borrowed Codex CLI client id** (`app_EMoamEEZ…`): can break or be
+   blocked any day. Needs a clear "service changed" error instead of silent failure.
+9. **GNOME overlay extension accepts `SetPng` from any session-bus client** — any local app could
+   paint fake UI over the screen. Check the caller, or pass the image as an fd from the app only.
+10. **Ink goes through a PNG file per frame** (`$XDG_RUNTIME_DIR/freefall-overlay-<pid>.png`) — extra
+    CPU and latency; shared memory or fd passing would be smoother.
+11. **GNOME overlay covers the primary monitor by default**, and a new extension needs a re-login.
+12. **Sign-in opens a browser with `xdg-open`** — inside our sandbox that started a sandboxed
+    Firefox. Use the OpenURI portal so it opens the user's real browser.
+13. **The bar writes no log file** — after a crash there is nothing to read. Add a rotating log in
+    `~/.local/state/freefall/`.
+14. **~100 `unwrap`/`expect` in non-test code** (planner 24, portal 13, session/ink/browser/linux 10
+    each) — a panic mid-session must still release held keys and clear ink.
+15. **Microphone is on by default** in desktop sessions — make it an explicit choice.
+16. **No privacy shield** — when the whole screen is shared, nothing hides password managers,
+    terminals or mail. Add an "always hide" list and a one-key pause.
+17. **Fast, unsigned releases** (11 versions in 2 days, no provenance attestation). Our fork pins a
+    reviewed upstream commit and builds its own release.
+
+## Roadmap
+
+### Phase 0 — Fork and baseline ✅
+- [x] Code review: no malware; tokens go only to auth.openai.com / chatgpt.com
+- [x] Sandboxed install (bubblewrap), sign-in, real Skydive session passed
+- [x] Fork + clone + `upstream` remote
+- [x] Logo concepts and UI options canvas
+
+### Phase 1 — Build pipeline
+- [x] Docker build environment: `tools/sikadive/build.sh` (image `personal-sikadive-build`, volumes `personal-sikadive-cargo` / `-target`, memguard 8 GB)
+- [ ] Build the AppImage from the fork; run fmt, clippy and tests
+- [ ] The sandbox launcher runs the fork's build instead of upstream's AppImage
+
+### Phase 2 — SikaDive brand
+- [ ] Chosen logo → `src/brand/` (mark + wordmark light/dark, 16–512 px icons)
+- [ ] Window title, About, desktop entry, README header: "SikaDive — forked from Freefall"
+- [ ] Credit + MIT licence kept intact
+
+### Phase 3 — Bigger, clearer UI
+- [ ] UI scale setting (default 1.25×) and a type scale (body 15, controls 15–17, input 18)
+- [ ] The chosen layout (A/B/C/D)
+- [ ] Basic / Advanced settings split; quota meter; live share/control status
+
+### Phase 4 — Safety and privacy
+- [ ] Mic off by default; "always hide" app list; one-key pause
+- [ ] Overlay D-Bus caller check; OpenURI sign-in; rotating log file
+- [ ] Panic-safe input release
+
+### Phase 5 — Arabic and RTL
+- [ ] Arabic font fallback in the bar, then shaping/bidi for prompts and replies
+- [ ] Arabic UI strings (optional)
+
+### Phase 6 — Code health
+- [ ] Split `bar.rs` by panel; cut the non-test `unwrap`s; tests for each change
+
+### Phase 7 — Packaging
+- [ ] Ship the sandbox in the repo (launcher or Flatpak manifest) so it is never run unsandboxed
+
+## Upstream sync
+
+`git fetch upstream && git log --oneline HEAD..upstream/main` — review every new upstream commit
+the way v0.11.1 was reviewed before merging it.

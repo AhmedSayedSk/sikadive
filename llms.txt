@@ -1,0 +1,22 @@
+# SikaDive
+
+> SikaDive is a free, open-source (MIT) desktop client for OpenAI Skydive, an AI assistant that watches a shared screen. You ask by voice or text; SikaDive streams the window you choose, draws the answer as click-through ink (circles, arrows, boxes, notes) over your apps, and can let the AI click, scroll and type. It runs on Linux (GNOME, KDE Plasma, Hyprland, Sway, niri, X11) and Windows, signs in with your own ChatGPT / Codex account, and is written in Rust. Made by Sikasio; forked from Freefall by Ivan Malison.
+
+Key facts:
+
+- Name: SikaDive. Maintainer: Sikasio (https://sikasio.com). Repository: https://github.com/AhmedSayedSk/sikadive
+- Upstream: Freefall, https://github.com/colonelpanic8/freefall (MIT). SikaDive keeps its protocol code and credit.
+- Unofficial: not made or endorsed by OpenAI. Skydive is an OpenAI service reached with a ChatGPT / Codex account.
+- What SikaDive adds to Freefall: a 130 % default UI size (100–150 % in Settings), a conversation view with chat bubbles, a live status chip (Ready · Connecting · Live), a Codex usage meter, and the Sikasio dark theme and logo.
+- Privacy: only during a live session it sends the chosen screen or window, microphone audio if on, and typed prompts. Sign-in tokens go only to auth.openai.com and chatgpt.com. Esc Esc stops a session and releases input at once.
+- Licence: MIT. Language: Rust (desktop), Kotlin (Android).
+
+## Docs
+
+- [README](https://github.com/AhmedSayedSk/sikadive/blob/main/README.md): what it is, supported desktops, quick start, install, configuration, FAQ
+- [Roadmap and decisions](https://github.com/AhmedSayedSk/sikadive/blob/main/GOAL.md): planned work (Arabic/RTL, privacy shield, safer defaults)
+- [Protocol notes](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/protocol.md): observed Skydive session behaviour
+
+## Optional
+
+- [Upstream Freefall](https://github.com/colonelpanic8/freefall): the original project and its demos

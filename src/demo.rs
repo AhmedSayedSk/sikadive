@@ -17,7 +17,7 @@ use crate::{
     sandbox,
 };
 
-pub const DEMO_BANNER: &str = "Freefall Demo — click-through desktop ink (no account required)";
+pub const DEMO_BANNER: &str = "SikaDive Demo — click-through desktop ink (no account required)";
 pub const DEMO_LABEL: &str = "Try clicking right through this overlay!";
 
 #[derive(Clone, Debug)]
@@ -68,7 +68,7 @@ pub fn sample_overlay_commands(screen: Screen) -> Vec<Value> {
             "color": "cyan",
             "size": 26,
             "points": [pt(cx - hw + 24, cy - 18, screen)],
-            "text": "freefall Overlay OK — click right through!",
+            "text": "SikaDive overlay OK — click right through!",
         }),
     ]
 }
@@ -196,7 +196,7 @@ pub fn script(screen: Screen) -> Vec<DemoStep> {
         DemoStep {
             title: "Multi-color highlight stroke",
             status: Some((
-                "Freefall Demo — multi-color ink strokes & labels",
+                "SikaDive Demo — multi-color ink strokes & labels",
                 Tone::Info,
             )),
             commands: vec![
@@ -224,7 +224,7 @@ pub fn script(screen: Screen) -> Vec<DemoStep> {
         DemoStep {
             title: "Eraser clears pointer and highlight strokes",
             status: Some((
-                "Freefall Demo — erasing strokes with tool: \"eraser\"",
+                "SikaDive Demo — erasing strokes with tool: \"eraser\"",
                 Tone::Warning,
             )),
             commands: vec![
@@ -252,7 +252,7 @@ pub fn script(screen: Screen) -> Vec<DemoStep> {
         DemoStep {
             title: "Clear all annotations cleanly",
             status: Some((
-                "Freefall Demo — cleared via annotations.clear. Exiting cleanly…",
+                "SikaDive Demo — cleared via annotations.clear. Exiting cleanly…",
                 Tone::Info,
             )),
             commands: vec![json!({"type": "annotations.clear"})],

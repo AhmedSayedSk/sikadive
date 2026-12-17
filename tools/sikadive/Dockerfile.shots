@@ -1,0 +1,20 @@
+# SikaDive screenshots and demo videos: a private headless Sway desktop (ink overlay,
+# grim + wf-recorder) and a private Xvfb desktop (control bar stills; Sway keeps a
+# non-resizable window at its first size). Nothing from the host desktop is visible in either.
+FROM personal-sikadive-build
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      sway swaybg grim wf-recorder ffmpeg dbus dbus-user-session wl-clipboard \
+      xvfb xcompmgr xdotool x11-utils feh \
+      mousepad foot libegl1 libgl1-mesa-dri libgles2 mesa-utils \
+      fonts-noto-core fonts-noto-mono fonts-cantarell fonts-noto-color-emoji \
+      pulseaudio-utils espeak-ng imagemagick \
+ && rm -rf /var/lib/apt/lists/*
+
+# dbus refuses to start for a uid with no passwd entry; match the host user.
+ARG UID=1000
+RUN useradd -m -u "$UID" -s /bin/bash shots
+
+ENV WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+    LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway

@@ -1351,7 +1351,8 @@ impl BarState {
             diagnostics: DiagnosticsState::default(),
             audio_devices: AudioDeviceList::default(),
             audio_devices_loading: false,
-            expanded: false,
+            // SikaDive: SIKADIVE_BAR_EXPANDED=1 opens the full spotlight panel at launch.
+            expanded: std::env::var_os("SIKADIVE_BAR_EXPANDED").is_some_and(|v| v == "1"),
             logs: VecDeque::new(),
             log_copy_feedback: None,
             double_escape: DoubleEscape::new(),

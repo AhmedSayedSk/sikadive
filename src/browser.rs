@@ -263,7 +263,7 @@ async fn update_overlay(app: &App, test: bool) -> Result<Option<Vec<u8>>> {
         renderer
             .apply(&json!({
                 "type":"computer.ink", "tool":"text1", "color":"cyan", "points":[[x-140,y-18]],
-                "size":26, "text":"freefall Overlay OK"
+                "size":26, "text":"SikaDive overlay OK"
             }))
             .await?;
     } else {

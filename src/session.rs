@@ -29,8 +29,10 @@ use crate::{
 
 mod answers;
 mod planner;
+mod task;
 use answers::Answers;
 use planner::Planner;
+pub(crate) use task::{CARD_PREFIX, LOST_WORD, TELL_PREFIX};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -478,6 +480,8 @@ pub struct Session<'a> {
     planner: Option<Box<Planner>>,
     // SikaDive: when the answer and status note on the screen are due to come down.
     answers: Mutex<Answers>,
+    // SikaDive: the supervisor's task, kept in the model's memory for as long as it takes.
+    task: Mutex<task::Keeper>,
 }
 
 /// SikaDive: an unchanged screen is still sent this often, so a lost picture is soon replaced.
@@ -532,6 +536,9 @@ pub fn pair<'a>(
         observer: None,
         planner: Planner::new(opts).map(Box::new),
         answers: Mutex::new(Answers::new(opts.answer_lifetime())),
+        task: Mutex::new(task::Keeper::new(
+            opts.task_link.then(crate::task_store::root).flatten(),
+        )),
     };
     (
         session,
@@ -623,6 +630,13 @@ impl Session<'_> {
         self
     }
 
+    /// Keep task folders somewhere else than the app's state folder.
+    #[cfg(test)]
+    pub(crate) fn with_task_folder(mut self, folder: std::path::PathBuf) -> Self {
+        self.task = Mutex::new(task::Keeper::new(Some(folder)));
+        self
+    }
+
     fn interactive_confirm_enabled(&self, has_control: bool) -> bool {
         self.opts.interactive
             || (self.opts.bar && has_control)
@@ -701,6 +715,137 @@ impl Session<'_> {
                 text: String::new(),
                 tone: Tone::Info,
             });
+        }
+    }
+
+    /// SikaDive: tell the supervisor what happened to its task, and add it to the task's log.
+    /// Each line carries the whole picture, so its reader keeps no state of its own.
+    fn task_report(&self, mut event: Value) {
+        if !self.opts.task_link {
+            return;
+        }
+        {
+            let keeper = self.task.lock().unwrap();
+            keeper.record(&event);
+            event["task"] = keeper.status(tokio::time::Instant::now());
+        }
+        self.trace.record("task", &event);
+        println!("[TASK] {event}");
+    }
+
+    fn task_reports(&self, events: Vec<Value>) {
+        for event in events {
+            self.task_report(event);
+        }
+    }
+
+    /// SikaDive: `/task <verb> [json]` on stdin, from the supervisor (`sikadive mcp`).
+    ///
+    /// `start {goal, notes?, minutes?, id?, resume?}` · `continue {note?, fact?, summary?}` ·
+    /// `tell {text}` · `remember {note?, fact?, summary?}` · `stop` · `status`
+    async fn task_command(&self, command: &str) -> Result<()> {
+        let command = command.trim();
+        let (verb, rest) = command
+            .split_once(char::is_whitespace)
+            .unwrap_or((command, ""));
+        let failed = |text: String| (None, json!({"event":"error","text":text}));
+        let args: Value = match rest.trim() {
+            "" => json!({}),
+            rest => match serde_json::from_str(rest) {
+                Ok(args) => args,
+                Err(error) => {
+                    self.task_report(failed(format!("/task {verb}: {error}")).1);
+                    return Ok(());
+                }
+            },
+        };
+        let text = |key: &str| {
+            args[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        };
+        let now = tokio::time::Instant::now();
+        // Decide with the keeper locked, send afterwards: a typed message waits for the peer.
+        let (message, event) = match verb {
+            "start" => {
+                let notes: Vec<String> = args["notes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|note| note.as_str().map(str::to_owned))
+                    .collect();
+                let start = task::Start {
+                    id: text("id"),
+                    goal: text("goal").unwrap_or_default(),
+                    notes: &notes,
+                    minutes: args["minutes"].as_f64(),
+                    resume: args["resume"] == true,
+                };
+                match self.task.lock().unwrap().start(start, now) {
+                    Ok((card, event)) => (Some(card), event),
+                    Err(error) => failed(format!("{error:#}")),
+                }
+            }
+            "continue" => {
+                let mut keeper = self.task.lock().unwrap();
+                keeper.remember(&args, now);
+                match keeper.ask(now) {
+                    Some((card, event)) => (Some(card), event),
+                    None => failed("There is no task to carry on in this session".into()),
+                }
+            }
+            "tell" => match text("text") {
+                Some(message) => {
+                    self.task.lock().unwrap().told(message, now);
+                    (
+                        Some(format!("{TELL_PREFIX} {message}")),
+                        json!({"event":"told","text":message}),
+                    )
+                }
+                None => failed("/task tell needs a text".into()),
+            },
+            "remember" => {
+                self.task.lock().unwrap().remember(&args, now);
+                (None, json!({"event":"remembered"}))
+            }
+            "stop" => match self.task.lock().unwrap().stop(now) {
+                Some((message, event)) => (Some(message), event),
+                None => failed("There is no task to stop".into()),
+            },
+            "status" => (None, json!({"event":"status"})),
+            _ => failed(format!("Unknown command: /task {verb}")),
+        };
+        if let Some(message) = message {
+            self.event(protocol::text_event(&message)).await?;
+        }
+        self.task_report(event);
+        Ok(())
+    }
+
+    /// SikaDive: once a second, see whether the supervisor's task has to be stated again.
+    async fn task_keeper(&self) -> Result<()> {
+        self.ready.subscribe().wait_for(|ready| *ready).await?;
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let now = tokio::time::Instant::now();
+            let (message, events) = {
+                let mut keeper = self.task.lock().unwrap();
+                if self.confirm.has_pending() {
+                    // The model waits for an answer to its own question: that is no stall,
+                    // and no moment to talk over it.
+                    keeper.waiting(now);
+                    (None, Vec::new())
+                } else {
+                    keeper.due(now)
+                }
+            };
+            if let Some(message) = message {
+                self.event(protocol::text_event(&message)).await?;
+            }
+            self.task_reports(events);
         }
     }
 
@@ -809,6 +954,8 @@ impl Session<'_> {
                     sample,
                 },
             ));
+            // SikaDive: the task keeper counts pictures to know when to state the task again.
+            self.task.lock().unwrap().picture_sent();
             // Dropping an obsolete or failed packet also frees the producer.
             let _ = timeout(Duration::from_secs(4), delivered)
                 .await
@@ -1016,6 +1163,12 @@ impl Session<'_> {
                             {
                                 self.refresh_planner_activity(planner).await?;
                             }
+                            let reports = self
+                                .task
+                                .lock()
+                                .unwrap()
+                                .labelled(text, tokio::time::Instant::now());
+                            self.task_reports(reports);
                             Command::Status {
                                 text: text.to_owned(),
                                 kind: StatusKind::Message(Tone::Info),
@@ -1113,6 +1266,7 @@ impl Session<'_> {
             }
             println!("[CONFIRM] Type /allow (or y) to allow, or /deny (or n) to deny.");
         }
+        self.task_report(json!({"event":"confirm","text":request.title,"detail":request.detail}));
         if self.is_chrome_ui() {
             self.send(json!({
                 "kind": "confirm_request",
@@ -1140,6 +1294,7 @@ impl Session<'_> {
             "confirm_result",
             &json!({"command_id": id, "outcome": outcome.as_str()}),
         );
+        self.task_report(json!({"event":"confirm_result","text":outcome.as_str()}));
         match outcome {
             ConfirmOutcome::Approved => {
                 let summary = format!("Allowed: {}", request.title);
@@ -1354,6 +1509,7 @@ impl Session<'_> {
                                 answers.drew(now, text.map_or(0, |text| text.chars().count()));
                             } else if !matches!(kind, "computer.wait" | "computer.sleep") {
                                 answers.worked(now);
+                                self.task.lock().unwrap().acted(now);
                             }
                         }
                         if working {
@@ -1440,6 +1596,12 @@ impl Session<'_> {
                                 if !text.trim().is_empty() {
                                     self.notify(SessionEvent::Reply(text.to_owned()));
                                 }
+                                let reports = self
+                                    .task
+                                    .lock()
+                                    .unwrap()
+                                    .replied(text, tokio::time::Instant::now());
+                                self.task_reports(reports);
                                 if self.opts.speak_labels()
                                     && let Some(mut readback) = speech
                                 {
@@ -1552,6 +1714,12 @@ impl Session<'_> {
                 }
                 "" => {}
                 text => {
+                    if self.opts.task_link
+                        && let Some(command) = text.strip_prefix("/task")
+                    {
+                        self.task_command(command).await?;
+                        continue;
+                    }
                     if self.confirm.has_pending() {
                         if text.eq_ignore_ascii_case("y") || text.eq_ignore_ascii_case("yes") {
                             self.confirm.resolve(None, true);
@@ -1743,7 +1911,7 @@ impl Session<'_> {
                 None => std::future::pending().await,
             }
         };
-        tokio::select! {
+        let result = tokio::select! {
             result = self.receive(input, send) => result,
             result = self.commands(backend, commands, interactive_confirm) => result,
             result = async {
@@ -1758,7 +1926,18 @@ impl Session<'_> {
             result = self.idle_disconnect(), if self.opts.idle_timeout.is_some() => result,
             result = self.terminal(renderer), if self.opts.interactive => result,
             result = control_fut, if has_control => result,
+            result = self.task_keeper(), if self.opts.task_link => result,
+        };
+        // SikaDive: an unfinished task is marked so in its memory, to be carried on later.
+        let cut_short = self
+            .task
+            .lock()
+            .unwrap()
+            .session_ended(tokio::time::Instant::now());
+        if let Some(event) = cut_short {
+            self.task_report(event);
         }
+        result
     }
 }
 
@@ -1827,6 +2006,75 @@ mod tests {
         tx.send(Ok("/quit".to_owned())).await?;
         session.terminal_lines(Some(sandbox), lines).await?;
         assert!(peer.outgoing.try_recv().is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_supervisor_task_is_typed_to_the_model_and_kept_on_disk() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let opts = Options::parse_from(["freefall", "--interactive", "--task-link"]);
+        let trace = Trace::default();
+        let backend = Backend::open(&opts).await?;
+        let (session, _, mut peer) = pair(&opts, &trace, &backend.capture);
+        let session = session.with_task_folder(folder.path().to_owned());
+        let (tx, lines) = mpsc::channel(8);
+        for line in [
+            r#"/task start {"goal":"Collect the test configuration","minutes":5}"#,
+            r#"/task tell {"text":"Look in Settings first"}"#,
+            r#"/task continue {"fact":"env = staging"}"#,
+            "/task start {broken",
+            "/task bogus",
+            "/task stop",
+            "/quit",
+        ] {
+            tx.send(Ok(line.to_owned())).await?;
+        }
+        session.terminal_lines(None, lines).await?;
+        let mut typed = Vec::new();
+        while let Ok(Packet::Json(packet)) = peer.outgoing.try_recv() {
+            assert_eq!(packet["event"]["type"], "input.text.append");
+            typed.push(packet["event"]["text"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(typed.len(), 4, "{typed:?}");
+        assert!(typed[0].starts_with(CARD_PREFIX), "{}", typed[0]);
+        assert!(typed[0].contains("Goal: Collect the test configuration"));
+        assert_eq!(typed[1], "[Claude] Look in Settings first");
+        assert!(
+            typed[2].contains("in the middle of this task"),
+            "{}",
+            typed[2]
+        );
+        assert!(typed[2].contains("- Claude said: Look in Settings first"));
+        assert!(typed[2].contains("- env = staging"));
+        assert!(typed[3].contains("cancelled"), "{}", typed[3]);
+
+        // The task has a folder of its own with its memory and its log.
+        let saved = crate::task_store::list(folder.path());
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].state, "stopped");
+        assert_eq!(saved[0].goal, "Collect the test configuration");
+        assert_eq!(saved[0].facts[0].value, "staging");
+        let store = crate::task_store::Store::existing(folder.path(), &saved[0].id)?;
+        let log = store.log_tail(50);
+        let kinds: Vec<&str> = log.iter().filter_map(|e| e["event"].as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "stated", "started", "told", "stated", "restated", "error", "error", "stopped"
+            ],
+            "{log:?}"
+        );
+        // Without the link the same line is an ordinary typed request.
+        let plain = Options::parse_from(["freefall", "--interactive"]);
+        let (session, _, mut peer) = pair(&plain, &trace, &backend.capture);
+        let (tx, lines) = mpsc::channel(2);
+        tx.send(Ok("/task status".to_owned())).await?;
+        tx.send(Ok("/quit".to_owned())).await?;
+        session.terminal_lines(None, lines).await?;
+        let Ok(Packet::Json(packet)) = peer.outgoing.try_recv() else {
+            panic!("the line was not typed to the model")
+        };
+        assert_eq!(packet["event"]["text"], "/task status");
         Ok(())
     }
 

@@ -17,6 +17,7 @@ mod ink;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "backend/input_fixture.rs"]
 mod input_fixture;
+pub mod mcp;
 pub mod native;
 pub mod options;
 mod overlay;
@@ -29,6 +30,7 @@ mod renderer;
 mod sandbox;
 pub mod session;
 pub mod single_instance;
+pub mod task_store;
 pub mod tray;
 pub mod wake;
 #[cfg(target_os = "linux")]

@@ -63,6 +63,8 @@ const BAR_WIDTH_COMPACT: f32 = 340.0;
 const BAR_HEIGHT_INITIAL: f32 = 48.0;
 const PANEL_RADIUS: u8 = 26;
 const LOG_HEIGHT: f32 = 132.0;
+/// The Activity log is never squeezed below this.
+const LOG_MIN_HEIGHT: f32 = 60.0;
 const CONTEXT_HEIGHT: f32 = 112.0;
 const SETTINGS_HEIGHT: f32 = 300.0;
 const SETTINGS_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -94,6 +96,13 @@ pub const CONTEXT_PRESETS: &[ContextPreset] = &[
 ];
 
 const POSITION_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+/// The window is asked again for its size when it has not taken it after this long ...
+const SIZE_RETRY_GAP: Duration = Duration::from_millis(200);
+/// ... this many times in a row, about six seconds in all.
+const SIZE_RETRIES: u8 = 30;
+/// How far, in points, the window may be from the size asked for and still count as fitted
+/// (a desktop rounds to whole pixels).
+const SIZE_TOLERANCE: f32 = 2.0;
 
 /// Saved outer window top-left position of the floating bar (logical points).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -423,9 +432,28 @@ fn expanded_bar_width(mode: Mode) -> f32 {
     }
 }
 
-/// Most chat bubbles kept in the conversation view and its tallest height, in UI points.
+/// Height of the full window, in UI points: one size for every section, so the window does
+/// not jump when you move between them. What is longer scrolls inside its section.
+const EXPANDED_HEIGHT: f32 = 600.0;
+/// The full window is never shorter than this: the rail needs it for its tiles.
+const EXPANDED_MIN_HEIGHT: f32 = 440.0;
+/// Space between the full window's edge and what is in it.
+const EXPANDED_MARGIN: i8 = 15;
+
+impl BarApp {
+    /// The height the full window takes: the same in every section, and less on a screen
+    /// too small for it.
+    fn full_window_height(&self, ctx: &egui::Context) -> f32 {
+        let screen = ctx
+            .input(|i| i.viewport().monitor_size)
+            .map_or(f32::INFINITY, |size| size.y);
+        // Leave room for a desktop panel.
+        self.full_height.min(screen - 64.0).max(EXPANDED_MIN_HEIGHT)
+    }
+}
+
+/// Most chat bubbles kept in the conversation view.
 const CONVERSATION_MAX_TURNS: usize = 12;
-const CONVERSATION_MAX_HEIGHT: f32 = 220.0;
 
 /// The user's prompts and Skydive's replies from the session log, oldest first,
 /// as `(is_user, text)` — at most [`CONVERSATION_MAX_TURNS`].
@@ -3515,6 +3543,10 @@ struct BarApp {
     keep_on_top: Option<bool>,
     quitting: bool,
     requested_size: Vec2,
+    /// When the window was last asked to take `requested_size`, and how many times in a row
+    /// without it doing so.
+    size_requested_at: Option<Instant>,
+    size_requests: u8,
     prompt_open: bool,
     mic_smoother: MicLevelSmoother,
     last_confirm_id: Option<String>,
@@ -3528,14 +3560,18 @@ struct BarApp {
     last_connection: ConnectionState,
     /// SikaDive (Option H): the full settings editor is open below the plain-language rows.
     advanced_settings_open: bool,
-    /// SikaDive (Option H): last frame's section height and rail-foot height, so the usage
-    /// card and Connect sit at the bottom of the rail.
+    /// SikaDive: the height the rail and the section take — the full window's one height
+    /// without its margins — and the rail-foot height, so shrink and close sit at the bottom.
     section_height: f32,
     rail_foot_height: f32,
-    /// SikaDive (Option H): the rail's own height (logo, sections, usage, Connect), and the
-    /// extra height the Ask conversation or the Activity log takes to end level with it.
-    rail_natural_height: f32,
+    /// SikaDive: the height the Ask conversation or the Activity log takes on top of its
+    /// smallest (or gives up, when negative), so the section ends level with the window.
     section_fill: f32,
+    /// SikaDive: the height asked of the full window, in UI points.
+    full_height: f32,
+    /// SikaDive: Advanced settings were opened just now, so scroll them into view — the
+    /// window keeps its size and does not grow to show them.
+    reveal_advanced: bool,
     /// SikaDive: put the keyboard focus in the prompt on the next frame (after a suggestion).
     focus_prompt: bool,
 }
@@ -3631,6 +3667,8 @@ impl BarApp {
             last_tray_state: Some(initial_tray),
             quitting: false,
             requested_size: Vec2::new(BAR_WIDTH_COMPACT, BAR_HEIGHT_INITIAL),
+            size_requested_at: None,
+            size_requests: 0,
             prompt_open: false,
             mic_smoother: MicLevelSmoother::default(),
             last_confirm_id: None,
@@ -3642,8 +3680,9 @@ impl BarApp {
             advanced_settings_open,
             section_height: 0.0,
             rail_foot_height: 0.0,
-            rail_natural_height: 0.0,
             section_fill: 0.0,
+            full_height: EXPANDED_HEIGHT,
+            reveal_advanced: advanced_settings_open,
             focus_prompt: false,
         }
     }
@@ -4655,8 +4694,8 @@ impl BarApp {
 
                 ScrollArea::vertical()
                     .id_salt("log_scroll")
-                    // Option H: the Activity log grows to end level with the rail.
-                    .max_height(LOG_HEIGHT + self.section_fill)
+                    // The Activity log grows, or gives way, to end level with the window.
+                    .max_height((LOG_HEIGHT + self.section_fill).max(LOG_MIN_HEIGHT))
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
@@ -4854,9 +4893,16 @@ impl BarApp {
 
             kit::divider(ui, &p);
 
+            // In the full window the whole section scrolls, so this list shows all of itself:
+            // a list that scrolls inside a page that scrolls is hard to use.
+            let list_height = if self.state.expanded {
+                f32::INFINITY
+            } else {
+                SETTINGS_HEIGHT
+            };
             ScrollArea::vertical()
                 .id_salt("settings_scroll")
-                .max_height(SETTINGS_HEIGHT)
+                .max_height(list_height)
                 .min_scrolled_height(SETTINGS_HEIGHT)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -5039,8 +5085,10 @@ impl BarApp {
             "Session time limit",
             "Seconds until a session ends by itself. Leave empty for no limit.",
             |ui| {
-                let limit = ui.add_sized(
-                    Vec2::new(96.0, kit::CONTROL_HEIGHT - 4.0),
+                let limit = kit::text_field(
+                    ui,
+                    p,
+                    96.0,
                     TextEdit::singleline(&mut s.timeout_text)
                         .font(FontId::proportional(kit::LABEL))
                         .hint_text(RichText::new("No limit").color(p.faint)),
@@ -5125,6 +5173,7 @@ impl BarApp {
                 |ui| {
                     *save_immediate |= x11::selector(
                         ui,
+                        p,
                         "x11_default_target",
                         &self.state.outputs,
                         &mut s.monitors,
@@ -5715,8 +5764,11 @@ impl BarApp {
                 .size(kit::CAPTION)
                 .color(p.muted),
         );
-        let dir_resp = ui.add_sized(
-            Vec2::new(ui.available_width(), kit::CONTROL_HEIGHT - 4.0),
+        let dir_width = ui.available_width();
+        let dir_resp = kit::text_field(
+            ui,
+            p,
+            dir_width,
             TextEdit::singleline(&mut s.wake_model_dir)
                 .font(FontId::proportional(kit::LABEL))
                 .hint_text(RichText::new("Default").color(p.faint)),
@@ -5816,16 +5868,21 @@ impl BarApp {
         ui.label(RichText::new(heading).size(12.0).color(p.muted));
 
         ui.horizontal(|ui| {
-            ui.add_sized(
-                Vec2::new(130.0, 24.0),
+            kit::text_field(
+                ui,
+                p,
+                130.0,
                 TextEdit::singleline(&mut s.action_name)
-                    .font(FontId::proportional(12.0))
+                    .font(FontId::proportional(kit::LABEL))
                     .hint_text(RichText::new("name (e.g. os)").color(p.faint)),
             );
-            ui.add_sized(
-                Vec2::new(ui.available_width(), 24.0),
+            let description_width = ui.available_width();
+            kit::text_field(
+                ui,
+                p,
+                description_width,
                 TextEdit::singleline(&mut s.action_description)
-                    .font(FontId::proportional(12.0))
+                    .font(FontId::proportional(kit::LABEL))
                     .hint_text(
                         RichText::new("One-line description shown to Skydive").color(p.faint),
                     ),
@@ -5862,8 +5919,11 @@ impl BarApp {
                     has_draft,
                     ButtonSpec::CHIP,
                 );
-                let cmd_resp = ui.add_sized(
-                    Vec2::new(ui.available_width(), 24.0),
+                let argv_width = ui.available_width();
+                let cmd_resp = kit::text_field(
+                    ui,
+                    p,
+                    argv_width,
                     TextEdit::singleline(&mut s.action_argv)
                         .font(FontId::monospace(11.5))
                         .hint_text(
@@ -6071,13 +6131,39 @@ impl BarApp {
     /// tiling compositors float the bar.
     fn fit_size(&mut self, ctx: &egui::Context, width: f32, content_height: f32) {
         let size = Vec2::new(width, content_height.ceil());
-        if (size - self.requested_size).abs().max_elem() < 0.5 {
-            return;
+        let now = Instant::now();
+        if (size - self.requested_size).abs().max_elem() >= 0.5 {
+            self.requested_size = size;
+            self.size_requests = 0;
+        } else {
+            // SikaDive: a request made while the window is still being set up can be lost.
+            // The window then keeps the pill's size with the full layout cut off inside it,
+            // until something changes its height. So look at the size the window really has,
+            // and ask again until it has taken the one it was given.
+            let actual = ctx.viewport_rect().size();
+            if (actual - size).abs().max_elem() < SIZE_TOLERANCE {
+                self.size_requests = 0;
+                return;
+            }
+            if self.size_requests >= SIZE_RETRIES {
+                // A desktop that will not give this size (a screen too small for it).
+                return;
+            }
+            if self
+                .size_requested_at
+                .is_some_and(|at| now.duration_since(at) < SIZE_RETRY_GAP)
+            {
+                ctx.request_repaint_after(SIZE_RETRY_GAP);
+                return;
+            }
         }
-        self.requested_size = size;
+        self.size_requests += 1;
+        self.size_requested_at = Some(now);
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(size));
         ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(size));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        // Come back to see that the window took it.
+        ctx.request_repaint_after(SIZE_RETRY_GAP);
     }
 }
 
@@ -6575,9 +6661,10 @@ fn audio_device_picker(
             egui::Label::new(RichText::new(label).size(12.0).color(p.muted)),
         );
         let text_color = if unavailable { p.amber } else { p.text };
-        let combo = egui::ComboBox::from_id_salt(id_salt)
+        let combo = kit::fields(ui, p, |ui| {
+            egui::ComboBox::from_id_salt(id_salt)
             .width(width)
-            .selected_text(RichText::new(&selected_text).size(12.0).color(text_color))
+            .selected_text(RichText::new(&selected_text).color(text_color))
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(selected.is_none(), "System default")
@@ -6604,7 +6691,8 @@ fn audio_device_picker(
                         changed = true;
                     }
                 }
-            });
+            })
+        });
         if unavailable {
             combo.response.on_hover_text(
                 "Saved device is currently disconnected; SikaDive will fall back to the system default.",
@@ -7080,7 +7168,7 @@ impl eframe::App for BarApp {
             .stroke(Stroke::new(1.0, p.border))
             .corner_radius(CornerRadius::same(PANEL_RADIUS))
             .inner_margin(if expanded {
-                Margin::same(15)
+                Margin::same(EXPANDED_MARGIN)
             } else {
                 Margin::symmetric(10, 8)
             });
@@ -7147,7 +7235,13 @@ impl eframe::App for BarApp {
         } else {
             BAR_WIDTH_COMPACT
         };
-        self.fit_size(&ctx, width, content_height + chrome_height);
+        // The full window has one height; only the pill follows its content.
+        let height = if expanded {
+            self.full_window_height(&ctx)
+        } else {
+            content_height + chrome_height
+        };
+        self.fit_size(&ctx, width, height);
         self.sync_tray();
     }
 

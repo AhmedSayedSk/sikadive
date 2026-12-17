@@ -2,7 +2,8 @@
 //!
 //! One set of sizes and shapes, used by every section:
 //!
-//! - **Controls** (buttons, chips, badges, fields) are 32 points tall with an 8-point corner.
+//! - **Controls** (buttons, chips, badges) are 32 points tall with round ends. Text boxes and
+//!   dropdowns take the same shape through `fields` and `text_field`.
 //! - **Cards** hold grouped settings: `surface` fill, 1-point border, 12-point corner.
 //!   **Wells** hold content that scrolls or fills (conversation, log, panes): the same
 //!   shape on the darker `log_bg`.
@@ -394,6 +395,57 @@ pub(super) fn slider(ui: &mut egui::Ui, p: &Palette, slider: egui::Slider<'_>) -
         ui.add(slider)
     })
     .inner
+}
+
+/// Text boxes and dropdowns added inside take the shape of the kit's buttons: the same
+/// height, the same round ends, the same fill and outline, the same label font. Put only
+/// those controls inside, so nothing else changes size.
+pub(super) fn fields<R>(ui: &mut egui::Ui, p: &Palette, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        let style = ui.style_mut();
+        style.spacing.interact_size.y = CONTROL_HEIGHT;
+        style.spacing.button_padding = Vec2::new(CONTROL.pad, 4.0);
+        style
+            .text_styles
+            .insert(egui::TextStyle::Button, crate::fonts::semibold(LABEL));
+        let visuals = &mut style.visuals;
+        visuals.extreme_bg_color = p.surface;
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            widget.corner_radius = CornerRadius::same(CONTROL_RADIUS);
+            widget.bg_fill = p.surface;
+            widget.weak_bg_fill = p.surface;
+            widget.bg_stroke = Stroke::new(1.0, p.border);
+            widget.fg_stroke = Stroke::new(1.0, p.text);
+            widget.expansion = 0.0;
+        }
+        let lit = Stroke::new(1.0, mix(p.border, p.accent, 0.5));
+        visuals.widgets.hovered.bg_stroke = lit;
+        visuals.widgets.open.bg_stroke = lit;
+        add(ui)
+    })
+    .inner
+}
+
+/// A one-line text box in the shape of the kit's buttons, `width` points wide.
+pub(super) fn text_field(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    width: f32,
+    edit: TextEdit<'_>,
+) -> egui::Response {
+    let pad = CONTROL.pad;
+    fields(ui, p, |ui| {
+        ui.add(
+            edit.margin(Margin::symmetric(pad as i8, 0))
+                .desired_width((width - 2.0 * pad).max(0.0))
+                .min_size(Vec2::new(width, CONTROL_HEIGHT)),
+        )
+    })
 }
 
 /// A text link that opens in the browser.

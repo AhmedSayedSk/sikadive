@@ -51,25 +51,27 @@ impl BarApp {
         let mut focus_name = false;
         ui.add_enabled_ui(idle, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Profile").size(12.).color(p.muted));
+                ui.label(RichText::new("Profile").size(kit::LABEL).color(p.muted));
                 let mut selected = accounts.current.clone();
-                egui::ComboBox::from_id_salt("account_profile")
-                    .width(190.)
-                    .height(150.)
-                    .truncate()
-                    .selected_text(accounts.label())
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected, None, "Default");
-                        for profile in &accounts.profiles {
-                            ui.selectable_value(
-                                &mut selected,
-                                Some(profile.clone()),
-                                &profile.name,
-                            );
-                        }
-                    })
-                    .response
-                    .on_hover_text("Use this profile for future connections and wake starts");
+                kit::fields(ui, p, |ui| {
+                    egui::ComboBox::from_id_salt("account_profile")
+                        .width(190.)
+                        .height(150.)
+                        .truncate()
+                        .selected_text(accounts.label())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut selected, None, "Default");
+                            for profile in &accounts.profiles {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    Some(profile.clone()),
+                                    &profile.name,
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text("Use this profile for future connections and wake starts");
+                });
                 if selected != accounts.current {
                     action = Some(AccountEdit::Select(selected));
                 }
@@ -118,11 +120,14 @@ impl BarApp {
             if editor.name.is_some() || editor.confirming {
                 ui.horizontal_wrapped(|ui| {
                     if let Some(name) = &mut editor.name {
-                        let input = ui.add(
+                        let input = kit::text_field(
+                            ui,
+                            p,
+                            234.,
                             TextEdit::singleline(name)
+                                .font(FontId::proportional(kit::LABEL))
                                 .hint_text("Profile name, e.g. Work")
-                                .char_limit(40)
-                                .desired_width(210.),
+                                .char_limit(40),
                         );
                         if focus_name {
                             input.request_focus();

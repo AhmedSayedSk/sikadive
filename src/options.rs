@@ -291,6 +291,10 @@ pub struct Options {
     /// Send instructions on stdin. /overlay off|on hides/shows ink. /clear erases ink. /quit or EOF disconnects.
     #[arg(long)]
     pub interactive: bool,
+    /// SikaDive: take long tasks from a supervisor on stdin (/task …) and keep them in the
+    /// model's memory until they are finished. This is what `sikadive mcp` starts.
+    #[arg(long, requires = "interactive", conflicts_with = "planner")]
+    pub task_link: bool,
     /// Send the default system microphone (Rust: PulseAudio/PipeWire on Linux, WASAPI on Windows).
     /// On by default for native desktop sessions when capture is available.
     #[arg(long, conflicts_with_all = ["audio_input", "no_mic"])]

@@ -126,6 +126,9 @@ impl Screen {
             );
             // SikaDive: a spoken session is one conversation, not a row of unrelated commands.
             context.push_str(CONTINUITY);
+            if opts.task_link {
+                context.push_str(&task_link_context(self.ink));
+            }
         }
         if let Some(displays) = niri {
             context.push_str(displays);
@@ -188,6 +191,34 @@ const CONTINUITY: &str = " This session is one continuous conversation. Keep in 
     yes, that one, again or the same (in any language) refer to the most recent task or to your \
     last reply. Never ask the user what the task is or to repeat it: act on your best understanding \
     of the conversation so far, and ask only about the one detail that is really missing.";
+
+/// SikaDive: what the model is told when a supervisor hands it long tasks (`--task-link`).
+/// The rules live here, in the session's standing instructions, so they are still there when
+/// a task message itself has dropped out of the model's short memory.
+fn task_link_context(ink: bool) -> String {
+    use crate::session::{CARD_PREFIX, LOST_WORD, TELL_PREFIX};
+    let line = if ink {
+        "a short status label or a text1 ink reply"
+    } else {
+        "a short status label"
+    };
+    format!(
+        " A supervisor called Claude also gives you work in this session, in typed messages \
+        that start with '{CARD_PREFIX}' or '{TELL_PREFIX}'. Treat them like typed user requests. \
+        A task from Claude is a longer job: work through it by yourself, one step at a time, \
+        look at the screen after each step, and do not wait for the user between steps. Report \
+        to Claude in short lines, each written as {line}, never typed into an app: one line \
+        before a step and one after it; 'FACT: name = value' for every value you are asked to \
+        find or will need later (never a password or a secret key: say where it is instead); \
+        'SUMMARY: ' with what is done and what is left, whenever a task message asks for it; \
+        'DONE: ' with the result when the whole goal is reached; 'BLOCKED: ' with the reason \
+        when you cannot go on or need an answer, and then wait. Your memory of this session is \
+        short. If you find yourself in the middle of work without knowing the goal of the \
+        task, do not guess, do not start anything new and do not ask the user: write exactly \
+        '{LOST_WORD}' and wait. The task will be given to you again, with what has been done \
+        so far."
+    )
+}
 
 #[cfg_attr(windows, allow(dead_code))]
 fn display_mode_for(compositor: Compositor, xdg_session_type: Option<&str>, x11: bool) -> String {
@@ -1401,6 +1432,44 @@ mod tests {
             implicit.apply_config(&config);
             assert!(!implicit.planner_enabled());
         }
+    }
+
+    #[test]
+    fn the_task_link_puts_its_rules_in_the_standing_instructions() {
+        let context = |args: &[&str], ink: bool| {
+            let screen = Screen {
+                width: 1280,
+                height: 720,
+                ink,
+            };
+            screen.session(&Options::parse_from(args))["context"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let plain = context(&["freefall", "--interactive"], true);
+        assert!(!plain.contains("Claude"), "{plain}");
+        let linked = context(&["freefall", "--interactive", "--task-link"], true);
+        for rule in [
+            "'[Task from Claude]' or '[Claude]'",
+            "'FACT: name = value'",
+            "never a password or a secret key",
+            "'SUMMARY: '",
+            "'DONE: '",
+            "'BLOCKED: '",
+            "write exactly 'TASK?' and wait",
+            "a short status label or a text1 ink reply",
+        ] {
+            assert!(linked.contains(rule), "{rule}: {linked}");
+        }
+        let no_ink = context(&["freefall", "--interactive", "--task-link"], false);
+        assert!(no_ink.contains("each written as a short status label, never typed"));
+        // It needs the stdin commands, and a planner would be a second supervisor.
+        assert!(Options::try_parse_from(["freefall", "--task-link"]).is_err());
+        assert!(
+            Options::try_parse_from(["freefall", "--interactive", "--task-link", "--planner"])
+                .is_err()
+        );
     }
 
     #[cfg(target_os = "linux")]

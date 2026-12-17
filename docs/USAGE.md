@@ -127,9 +127,10 @@ Open the printed loopback address in Chrome or Chromium.
 ## The SikaDive window
 
 A small app with a sidebar. You can drag it from any empty space. It reopens the way you left it — as
-the full window or as the compact pill — and the first run opens the full window.
+the full window or as the compact pill — and the first run opens the full window. The full window
+keeps one size in every section; a section with more in it than fits scrolls inside the window.
 
-<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: a dark rail of colour tiles for the five sections, with shrink and close at its foot; a yellow tile with the status and the next step in a bold heading; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, four switches and Send.">
+<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: a dark rail of colour tiles for the five sections, with shrink and close at its foot; a yellow tile with the status and the next step in a bold heading; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, three dots that open into the session's switches, and Send.">
 
 - **On the left (the rail):** the logo and one colour tile per section — rest the pointer on a tile to
   read its name — and, at the foot, shrink-to-pill and close.
@@ -143,7 +144,7 @@ the full window or as the compact pill — and the first run opens the full wind
 
 | Section | What is in it |
 |---|---|
-| **Ask** | Kept to what a first-time user needs. Three colour tiles offer questions to try ("What am I looking at?", "Explain this error", "Show me where to click"); once you have asked something they give way to the conversation, as chat bubbles. Below, one bar: the question box, the switches **Draw on screen**, **Share audio** and **Wake word**, **Clear drawings** (and, while a session is drawing, the hide/show eye), and **Send**. |
+| **Ask** | Kept to what a first-time user needs. Three colour tiles offer questions to try ("What am I looking at?", "Explain this error", "Show me where to click"); once you have asked something they give way to the conversation, as chat bubbles. Below, one bar: the question box, three dots, and **Send**. Rest the pointer on the dots and they slide open into the switches **Draw on screen**, **Share audio** and **Wake word**, and **Clear drawings** (and, while a session is drawing, the hide/show eye); they fold again when the pointer leaves. |
 | **Activity** | The session log: everything that happened in this session. |
 | **Settings** | Everyday options in plain language, then **Advanced settings** — see [Settings](#settings). Advanced opens with **This session**: the option chips **Draw on screen**, **Share audio** and **Wake word**, and two panes — **Instructions** (notes and rules for this session only) and **Planner**. |
 | **Account** | Your ChatGPT sign-in and saved accounts. |
@@ -211,7 +212,9 @@ two minutes. SikaDive therefore:
 - tells the AI that the session is one conversation, and uses the "medium" thinking effort by default.
 
 A screen that never stops moving (a playing video, a long run of clicks) still uses the memory up, so
-on a long task repeat the goal when you correct it. Planner sessions keep the steady stream.
+on a long task repeat the goal when you correct it. Planner sessions keep the steady stream. A long
+job that Claude hands over is kept for you, whatever the screen does: see
+[Tasks from Claude](#tasks-from-claude-sikadive-mcp).
 
 ### What a new connection remembers
 
@@ -377,6 +380,81 @@ sikadive --interactive --timeout 1800 --planner \
 `/planner pause`, `/planner resume`, `/planner status` and `/planner interval 30` control it during a
 session. Settings live under `[planner]` in `config.toml`. See the
 [protocol notes](protocol.md#parent-directed-sessions) for details.
+
+---
+
+## Tasks from Claude (`sikadive mcp`)
+
+> **Experimental.** The whole path is covered by offline tests; it has not yet been run against the
+> live service. The wording of the task messages and the picture counts will be tuned from live runs.
+
+Claude — in Claude Code, Claude Desktop or any other [MCP](https://modelcontextprotocol.io) client —
+can give SikaDive a hands-on job on this computer's screen and stay with it until it is finished:
+*test the sign-up form and tell me what breaks*, *open the app's settings and collect the test
+configuration*. Claude has the long memory and writes the plan; SikaDive has the eyes and the hands.
+
+```sh
+claude mcp add --scope user sikadive -- sikadive mcp     # once, to add it to Claude Code
+```
+
+### Why a task does not get lost
+
+The screen model's memory is short and counted in pictures
+([see above](#how-long-the-ai-remembers-inside-one-session)), so a long job would lose its own goal.
+A task from Claude is therefore *kept*, the way a long conversation is compacted and continued:
+
+1. **State.** The task is typed to the model: the goal and anything already known.
+2. **Work.** The model works step by step and reports in short lines. `FACT: name = value` records
+   a value it was asked to find, `DONE: …` ends the task, `BLOCKED: …` hands it back to Claude.
+3. **Compact and continue.** After 150 pictures, at the next quiet moment — or after 210 at the
+   latest — the task is stated again with everything known, and the model is asked for one
+   `SUMMARY: …` line. That summary takes the place of the progress lines it covers, so the task's
+   memory stays small however long the work runs. Then back to step 2.
+4. The same happens when the model says it has lost the task (it writes `TASK?` instead of asking
+   you), and when the work stalls. After three reminders without movement, Claude is asked.
+
+If the session itself ends — its time ran out, the link dropped, the app was restarted — the task is
+marked *interrupted*, and `sikadive_continue` carries it on in a new session from where it stood.
+
+### Every task has a folder on your computer
+
+`~/.local/state/freefall/tasks/<task id>/` (set `SIKADIVE_TASKS_DIR` to keep them elsewhere):
+
+| File | What it holds |
+| --- | --- |
+| `memory.json` | The goal, the state, the result, the rolling summary, the **facts** collected (name and value — for example the configuration values a test needs), the progress lines since the summary, and counters. Rewritten whenever something changes. |
+| `log.jsonl` | One line per event with its time, only ever added to: each time the task was stated (with the full text), every report, step, fact, summary, message from Claude and change of state. |
+
+Both are private to your user account. A fact whose name looks like a secret — password, token,
+API key, card number — is not written down: the file and Claude get "(not recorded)" instead.
+
+### The tools Claude gets
+
+| Tool | What it does |
+| --- | --- |
+| `sikadive_start_task` | Gives the task: a `goal`, optional `notes` (already done or known), `minutes` (15 by default, 120 at most) and `screen` — `desktop`, or `sandbox` for a practice screen that touches nothing. Opens a session if none is open. |
+| `sikadive_task_status` | State, result, summary, facts, what happened since the last call, and what to do next. `wait_seconds` (up to 120) waits for news. |
+| `sikadive_tell` | Types a message to the model: an answer, a correction, the next instruction. |
+| `sikadive_continue` | Carries the same task on: stated again in the open session, or resumed from its folder in a new one. Takes a `note`, a `fact`, or Claude's own `summary`. |
+| `sikadive_confirm` | Answers a confirmation the model asks for before an action that matters. Claude is told to ask you first. |
+| `sikadive_stop` | Stops the task; with `end_session` it also closes the session. |
+| `sikadive_tasks` | Lists the saved tasks, or shows one task's memory and the end of its log. |
+
+### What to know before you use it
+
+- **It is your real screen.** On `desktop` the model sees what you see and uses your mouse and
+  keyboard. What it may see and control is still decided in your desktop's own share dialog.
+- **It uses your ChatGPT allowance** while a session is open. A session with no task at work closes
+  by itself three minutes after Claude's last call.
+- **The microphone is off** in these sessions: the task comes from Claude, not from the room.
+- **What reaches Claude:** the model's short report lines, the facts, the summary and the state. No
+  picture of your screen is passed on.
+- One session at a time. A second task replaces the first; the first is saved as stopped.
+
+The same link works from a terminal, without MCP: `sikadive --mode linux --interactive --task-link`
+reads `/task start {"goal":"…"}`, `/task status`, `/task tell {"text":"…"}`,
+`/task continue`, `/task remember {"fact":"name = value"}` and `/task stop` on standard input, and
+prints one `[TASK] {…}` line for every event.
 
 ---
 

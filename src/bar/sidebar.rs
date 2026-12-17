@@ -27,6 +27,10 @@ const TILE_MARGIN: i8 = 18;
 const SESSION_ROW: f32 = 42.0;
 /// Height of the bar that holds the question box, the option chips and Send.
 const COMPOSER_HEIGHT: f32 = 48.0;
+/// Width of the three-dot capsule the composer's switches fold into.
+const OPTIONS_DOTS: f32 = 30.0;
+/// Seconds the switches stay open after the pointer has left them.
+const OPTIONS_GRACE: f64 = 0.35;
 /// A chip of the composer bar.
 const BAR_CHIP: ButtonSpec = ButtonSpec {
     font: 12.5,
@@ -43,9 +47,15 @@ const SESSION_BUTTON: ButtonSpec = ButtonSpec {
     pad: 14.0,
     radius: 16,
 };
-/// Height of the conversation (or the suggestion tiles) before it stretches to end level
-/// with the rail.
+/// Height of the conversation (or the suggestion tiles) before it stretches, or gives way,
+/// to end level with the window.
 const CONVERSATION_MIN_HEIGHT: f32 = 204.0;
+/// The conversation is never squeezed below this.
+const CONVERSATION_FLOOR: f32 = 96.0;
+/// The least height a section keeps under its heading, however much is above it.
+const SECTION_MIN_ROOM: f32 = 120.0;
+/// The most the stretching part of Ask or Activity gives up before the section scrolls.
+const SECTION_MAX_SHRINK: f32 = 160.0;
 /// Questions offered while the conversation is empty; a click puts one in the prompt.
 const SUGGESTIONS: [&str; 3] = [
     "What am I looking at?",
@@ -418,6 +428,9 @@ fn nav_item(
 impl BarApp {
     pub(super) fn expanded_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
         let p = self.palette;
+        // One height for every section: the window's, without its margins.
+        let height = self.full_window_height(ctx) - 2.0 * f32::from(EXPANDED_MARGIN);
+        self.section_height = height;
         // Reserve the rail background now and size it once both columns are laid out.
         let rail_bg = ui.painter().add(egui::Shape::Noop);
         let row = ui.horizontal_top(|ui| {
@@ -429,6 +442,7 @@ impl BarApp {
             let section = ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = Vec2::new(kit::GAP, TILE_GAP);
+                let top = ui.cursor().top();
                 // Ask opens with its hero tile, which carries the title and the controls.
                 if self.state.nav == NavSection::Ask {
                     self.ask_hero_ui(ui);
@@ -442,36 +456,42 @@ impl BarApp {
                 if self.state.sign_in.is_visible() {
                     self.sign_in_panel_ui(ui, ctx, now);
                 }
-                match self.state.nav {
-                    NavSection::Ask => self.ask_section_ui(ui, ctx, now),
-                    NavSection::Activity => self.log_drawer_ui(ui, ctx, now),
-                    NavSection::Settings => self.settings_section_ui(ui, ctx, now),
-                    NavSection::Account => self.account_section_ui(ui),
-                    NavSection::Help => self.help_section_ui(ui, ctx),
-                }
+                // What is left under the heading belongs to the section. A section longer than
+                // that scrolls inside it; the window keeps its size.
+                let room = (height - (ui.cursor().top() - top)).max(SECTION_MIN_ROOM);
+                let body = ScrollArea::vertical()
+                    .id_salt(("section", self.state.nav.label()))
+                    .max_height(room)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.state.nav {
+                        NavSection::Ask => self.ask_section_ui(ui, ctx, now),
+                        NavSection::Activity => self.log_drawer_ui(ui, ctx, now),
+                        NavSection::Settings => self.settings_section_ui(ui, ctx, now),
+                        NavSection::Account => self.account_section_ui(ui),
+                        NavSection::Help => self.help_section_ui(ui, ctx),
+                    });
+                (room, body.content_size.y)
             });
-            (rail.response.rect, section.response.rect.height())
+            (rail.response.rect, section.inner)
         });
-        let (mut rail_rect, section_height) = row.inner;
+        let (mut rail_rect, (room, natural)) = row.inner;
 
-        // Balance the two columns. A taller section pushes the rail's foot down; a shorter
-        // one lets the conversation (Ask) or the log (Activity) grow to end level with it.
+        // Ask and Activity have a part that stretches: the conversation and the log take the
+        // height that is left, or give some up, so the section ends level with the window.
         let fills = matches!(self.state.nav, NavSection::Ask | NavSection::Activity);
         let fill = if fills {
-            (self.section_fill + self.rail_natural_height - section_height).max(0.0)
+            // A point short of the room, so rounding never calls for a scroll bar.
+            (self.section_fill + room - 1.0 - natural).max(-SECTION_MAX_SHRINK)
         } else {
             0.0
         };
-        if (fill - self.section_fill).abs() > 0.5
-            || (section_height - self.section_height).abs() > 0.5
-        {
+        if (fill - self.section_fill).abs() > 0.5 {
             self.section_fill = fill;
-            self.section_height = section_height;
             ctx.request_repaint();
         }
 
         // The rail is one dark rounded block, as tall as the window's content.
-        rail_rect.max.y = row.response.rect.max.y;
+        rail_rect.max.y = rail_rect.min.y + height;
         let bg = rail_rect;
         ui.painter().set(
             rail_bg,
@@ -524,7 +544,6 @@ impl BarApp {
 
         // Foot of the rail: shrink to the pill, and close. It sits at the window's bottom.
         let used = ui.cursor().top() - top;
-        self.rail_natural_height = used + 8.0 + RAIL_FOOT;
         self.rail_foot_height = RAIL_FOOT;
         ui.add_space((self.section_height - used - RAIL_FOOT).max(8.0));
         let ghost = Tint::solid(Color32::TRANSPARENT, candy::CREAM);
@@ -932,7 +951,9 @@ impl BarApp {
     pub(super) fn conversation_ui(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
         let turns = conversation_turns(&self.state.logs);
-        let min_height = CONVERSATION_MIN_HEIGHT + self.section_fill;
+        // The conversation takes the height the window has left: more than its usual
+        // smallest in the full window, less when a sign-in panel or a notice needs the room.
+        let min_height = (CONVERSATION_MIN_HEIGHT + self.section_fill).max(CONVERSATION_FLOOR);
         let bubble_width = (ui.available_width() * 0.78).max(120.0);
         // Nothing said yet: three questions to try, one colour tile each.
         if turns.is_empty() {
@@ -995,9 +1016,10 @@ impl BarApp {
         kit::well(ui, &p, min_height, |ui| {
             ScrollArea::vertical()
                 .id_salt("sikadive_conversation")
-                .max_height(CONVERSATION_MAX_HEIGHT.max(min_height))
+                // Exactly the height it was given, so the section can be fitted to the window.
+                .max_height(min_height)
                 .stick_to_bottom(true)
-                .auto_shrink([false, true])
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for (mine, text) in &turns {
                         let layout = if *mine {
@@ -1105,6 +1127,79 @@ impl BarApp {
                     };
                     let send = button(ui, "Send", send_tint, Lead::None, can_send, send_spec);
 
+                    // The switches fold into three dots beside Send and open while the pointer
+                    // is over them: the question has the bar to itself the rest of the time.
+                    // The same switches are always in Settings › Advanced.
+                    let options = ui.scope_id().with("composer-options");
+                    let (full, last, inside) = ui.ctx().data(|data| {
+                        (
+                            data.get_temp::<f32>(options.with("width")).unwrap_or(360.0),
+                            data.get_temp::<egui::Rect>(options.with("rect")),
+                            data.get_temp::<f64>(options.with("inside")),
+                        )
+                    });
+                    let now = ui.input(|input| input.time);
+                    let hovered = last.is_some_and(|rect| ui.rect_contains_pointer(rect.expand(3.0)));
+                    // A short grace after the pointer leaves, so a slip does not fold them.
+                    let open = hovered || inside.is_some_and(|at| now - at < OPTIONS_GRACE);
+                    if hovered {
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(options.with("inside"), now));
+                    } else if open {
+                        ui.ctx().request_repaint_after(Duration::from_millis(80));
+                    }
+                    let shown = ui.ctx().animate_bool_with_time_and_easing(
+                        options,
+                        open,
+                        0.22,
+                        egui::emath::easing::cubic_out,
+                    );
+                    let width = OPTIONS_DOTS + (full - OPTIONS_DOTS).max(0.0) * shown;
+                    let (strip, dots) = ui.allocate_exact_size(
+                        egui::vec2(width, BAR_CHIP.height),
+                        egui::Sense::hover(),
+                    );
+                    dots.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Session options")
+                    });
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(options.with("rect"), strip));
+                    if shown < 1.0 {
+                        let fade = 1.0 - shown;
+                        let capsule = egui::Rect::from_min_max(
+                            egui::pos2(strip.right() - OPTIONS_DOTS, strip.top()),
+                            strip.max,
+                        );
+                        let painter = ui.painter();
+                        painter.rect_filled(
+                            capsule,
+                            CornerRadius::same(BAR_CHIP.radius),
+                            off.gamma_multiply(fade),
+                        );
+                        for step in [-1.0, 0.0, 1.0] {
+                            painter.circle_filled(
+                                capsule.center() + egui::vec2(0.0, step * 6.0),
+                                1.9,
+                                p.text.gamma_multiply(fade),
+                            );
+                        }
+                    }
+                    if shown > 0.0 {
+                        // The chips keep their place against Send; the strip uncovers them.
+                        let place = egui::Rect::from_min_max(
+                            egui::pos2(strip.right() - full, strip.top()),
+                            strip.max,
+                        );
+                        let mut chips = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(place)
+                                .layout(Layout::right_to_left(Align::Center)),
+                        );
+                        chips.set_clip_rect(strip.intersect(ui.clip_rect()));
+                        chips.multiply_opacity(shown);
+                        chips.spacing_mut().item_spacing.x = 6.0;
+                        let ui = &mut chips;
+
                     if chip(ui, "Clear drawings", false, true)
                         .on_hover_text("Erase everything SikaDive has drawn on your screen")
                         .clicked()
@@ -1169,6 +1264,10 @@ impl BarApp {
                             hyprland_bindings: self.state.hyprland_bindings,
                             monitors: self.state.monitors.clone(),
                         });
+                    }
+                        let needed = ui.min_rect().width();
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(options.with("width"), needed));
                     }
 
                     // The question box has no frame of its own: the bar is its frame.
@@ -1536,6 +1635,7 @@ impl BarApp {
                 .clicked()
             {
                 self.advanced_settings_open = !open;
+                self.reveal_advanced = !open;
             }
             if !open {
                 ui.label(
@@ -1552,6 +1652,9 @@ impl BarApp {
         if self.advanced_settings_open {
             if self.state.settings.tab == SettingsTab::Account {
                 self.state.settings.tab = SettingsTab::General;
+            }
+            if std::mem::take(&mut self.reveal_advanced) {
+                ui.scroll_to_cursor(Some(Align::TOP));
             }
             self.session_advanced_ui(ui, ctx, now);
             self.settings_ui(ui, ctx, now);

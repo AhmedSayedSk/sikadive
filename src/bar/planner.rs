@@ -120,9 +120,13 @@ impl BarApp {
             .changed();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Model").size(12.0).color(p.muted));
-            *mark_debounced |= ui
-                .add(TextEdit::singleline(&mut planner.model).desired_width(175.0))
-                .changed();
+            *mark_debounced |= kit::text_field(
+                ui,
+                p,
+                199.0,
+                TextEdit::singleline(&mut planner.model).font(FontId::proportional(kit::LABEL)),
+            )
+            .changed();
         });
         review_timing(
             ui,
@@ -444,6 +448,8 @@ mod tests {
         );
         configure_visuals(&ctx, &app.palette);
         app.state.expanded = true;
+        // A window tall enough to show Advanced and the planner pane without scrolling.
+        app.full_height = 2400.0;
         // The planner opens under Settings › Advanced › This session.
         app.state.show_section(NavSection::Settings);
         app.advanced_settings_open = true;

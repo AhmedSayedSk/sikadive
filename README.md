@@ -68,6 +68,7 @@ more slowly than before. A side effect of sending less: SikaDive also uses less 
 | | |
 |---|---|
 | 🧠 **Long memory** | The AI keeps your task in mind through a long spoken conversation: SikaDive does not flood its memory with repeated pictures of the same screen. [See above](#long-memory-the-ai-keeps-hold-of-your-task). |
+| 🤝 **Tasks from Claude** *(experimental)* | Claude can hand SikaDive a hands-on job on your screen — test an app, collect settings — through `sikadive mcp`. The task is kept until it is finished: stated again before the AI's short memory runs out, compacted into a summary, and saved with its log in a folder of its own on your computer. [How it works](docs/USAGE.md#tasks-from-claude-sikadive-mcp). |
 | 🎙️ **Ask by voice or text** | Talk naturally or type your question. Answers come back as speech, text and drawings. |
 | ✍️ **Answers drawn on your screen** | Arrows, boxes, underlines and labels over any app — and you can click straight through them. |
 | 🧹 **A tidy screen** | Each new answer replaces the one before it, so answers never pile up. If you like, a finished answer can also clear itself once you have had time to read it. |
@@ -107,7 +108,7 @@ more slowly than before. A side effect of sending less: SikaDive also uses less 
 
 <div align="center">
 
-<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a dark rail of colour tiles for Ask, Activity, Settings, Account and Help; a yellow tile with the status and a bold heading, Sign in to get started; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, the Draw on screen, Share audio, Wake word and Clear drawings switches, and Send.">
+<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a dark rail of colour tiles for Ask, Activity, Settings, Account and Help; a yellow tile with the status and a bold heading, Sign in to get started; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, three dots that open into the session's switches, and Send.">
 
 <sub><strong>Ask</strong> — what to do now, the one main button, three questions to try and the box to type in.</sub>
 

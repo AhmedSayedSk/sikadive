@@ -62,6 +62,20 @@ fn main() -> ExitCode {
     #[cfg(windows)]
     enable_windows_dpi_awareness();
 
+    // SikaDive: `sikadive mcp` serves tools to Claude over stdin and stdout. Its standard
+    // output belongs to that protocol, so it is taken before anything else can print.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "mcp") {
+        let rest: Vec<_> = args.collect();
+        return match freefall::mcp::run(&rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("sikadive mcp: {e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     #[cfg(windows)]
     let desktop_launch = windows_desktop_launch();
     #[cfg(not(windows))]

@@ -104,8 +104,11 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
       known state for `shots.sh` (2026-12-17)
 - [x] README, usage guide and `llms.txt` use the `sikadive` command and describe the sidebar window,
       the answer rules and internet usage; README gains a "How it works" walkthrough (2026-12-17)
-- [ ] Walkthrough video — in progress: `docs/media/sikadive-demo.mp4` with an animated preview and a
-      poster in `docs/images/` (the README already points to the video and the preview)
+- [x] Walkthrough video: `docs/media/sikadive-demo.mp4` (49.8 s, 1920×1080) with an animated preview
+      and a poster in `docs/images/`, rebuilt for the Candy blocks window (2026-12-17). Its source is
+      `tools/sikadive/demo-video/`
+- [ ] Re-shoot the README picture of Ask and the video's Ask scene: the bottom bar's switches now
+      fold into three dots
 - [x] Default wake phrases are "hey sikadive" / "stop sikadive" (2026-12-17). The recogniser also
       accepts the English spellings of how the name sounds (`SIKADIVE_HEARD_AS` in `src/wake/bpe.rs`)
 - [ ] Try the new wake phrase with real voices; tune the spellings or the threshold if it mishears
@@ -119,10 +122,79 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
 - [x] Default `fps` 10 → 3 and default thinking effort low → medium (`src/config.rs`)
 - [x] The model is told the session is one conversation (`CONTINUITY` in `src/protocol.rs`)
 - [x] A recording (`--trace`) now holds the instructions sent and every moment you spoke
-- [ ] The app's own task memory, handed back to the model on a screen that never stops moving
-      (needs local speech-to-text; a first typed reminder was not picked up by the service)
+- [x] The app's own task memory, handed back to the model on a screen that never stops moving — for
+      tasks that come from Claude: see **Claude link** below
+- [ ] The same for a task you give by voice (needs local speech-to-text; a first typed reminder that
+      asked for no reply was not picked up by the service, so every reminder now asks for one line)
+
+### Claude link — a task Claude gives, kept until it is finished (2026-12-17)
+
+**Goal.** Claude (Claude Code, or any other MCP client) can hand SikaDive a hands-on job on this
+computer's screen — test an app by clicking through it, collect settings and values from windows —
+and the job is carried through to the end, however short the screen model's memory is. When that
+model forgets the task or its memory fills up, the same task carries on in the same session. When
+the session itself is gone, it carries on in a new one. Every task keeps its own memory and its own
+log on this computer.
+
+**How it works.**
+- `sikadive mcp` is an MCP server on stdin and stdout (`src/mcp.rs`). It opens a session of its own
+  (`--interactive --task-link --no-mic`) and types `/task …` lines to it; the session answers with
+  `[TASK] {json}` lines.
+- The session's task keeper (`src/session/task.rs`) works the way a long conversation is compacted
+  and continued: state the task → the model works and reports in short lines (`FACT: name = value`,
+  `DONE: …`, `BLOCKED: …`) → after 150 pictures at a quiet moment, or 210 at the latest, state the
+  task again with everything known and ask for one `SUMMARY: …` line → that summary replaces the
+  progress lines it covers → repeat until `DONE`. A model that has lost the task writes `TASK?` and
+  gets it back at once. A stall is nudged three times, then handed to Claude.
+- The rules are in the session's standing instructions (`task_link_context` in `src/protocol.rs`), so
+  they are still there when a task message has dropped out of memory.
+- `src/task_store.rs`: `<state folder>/tasks/<task id>/memory.json` (goal, state, result, rolling
+  summary, facts, progress lines, counters) and `log.jsonl` (every event with its time, only ever
+  added to). A task marked unfinished can be carried on days later.
+- Tools: `sikadive_start_task`, `sikadive_task_status` (waits for news), `sikadive_tell`,
+  `sikadive_continue`, `sikadive_confirm`, `sikadive_stop`, `sikadive_tasks`.
+
+**Built.**
+- [x] Task keeper: restate on picture count, on `TASK?`, on a stall, on request; summary compaction;
+      facts; time limit; a runaway stop after 80 restatements — 9 unit tests
+- [x] Task folders with `memory.json` and `log.jsonl`, private to the user (0700 / 0600); ids are
+      plain folder names and cannot point outside the folder
+- [x] A fact named like a secret (password, token, API key, card number …) is not written down
+- [x] Session wiring: `--task-link`, `/task start | continue | tell | remember | stop | status`,
+      confirmations reported instead of nudged, an unfinished task marked `interrupted` at the end
+- [x] MCP server, tested offline against a stand-in session: start, wait, confirm, finish, follow-up,
+      stop, and carrying a saved task on in a new session
+- [x] An idle session closes by itself after three minutes, so it stops using the allowance
+
+**Still to do.**
+- [ ] Live test 1, practice screen: a task longer than the memory window is finished (uses the
+      ChatGPT allowance — ask first)
+- [ ] Live test 2: does the model write `SUMMARY:` and `FACT:` lines as asked? Tune the wording of the
+      task message from what the trace shows
+- [ ] Live test 3: the real desktop on GNOME Wayland from inside the sandbox launcher
+- [ ] Retune the picture counts (150 / 210) from live runs; they come from the memory tests, where a
+      fact survived 240 pictures and was gone after 420
+- [ ] Register the server in Claude Code — the owner's decision:
+      `claude mcp add --scope user sikadive -- sikadive mcp`
+- [ ] Show a task from Claude in the SikaDive window, in the window's own session, instead of a
+      second session
+- [ ] A screenshot tool for Claude (a privacy decision first: today only the model's short lines and
+      the facts leave the session)
+- [ ] The same keeper for a task given by voice
 
 ### Phase 3 — Bigger, clearer UI
+- [x] The composer's switches (Draw on screen, Share audio, Wake word, Clear drawings) fold into
+      three dots beside Send and slide open while the pointer is over them; the question box gives
+      way as they open (2026-12-17)
+- [x] One height for the full window, 600 points in every section (less on a screen too small for
+      it): a longer section scrolls inside, and on Ask and Activity the conversation and the log
+      take the height that is left (`EXPANDED_HEIGHT` in `src/bar.rs`, 2026-12-17). Only the pill
+      still follows its content
+- [x] The window sometimes opened cut off — the pill's size with the full layout inside it. The one
+      request to grow could be lost while the window was being set up; the window's real size is
+      now checked and the request repeated until it is taken (`fit_size`, 2026-12-17)
+- [x] Dropdowns and one-line text boxes have the buttons' height (32 points), round ends, fill and
+      outline (`kit::fields`, `kit::text_field`, 2026-12-17)
 - [x] "Candy blocks" design (option B of the 2026-12-17 canvas): cream ground, colour tiles, a dark
       rail with one tile per section; Ask reduced to the next step, Connect and the question box;
       session options, instructions and the planner moved to Settings › Advanced › This session

@@ -1,0 +1,247 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"color-wall","type":"color","label":"Desktop wallpaper","default":"#0b1412"},
+    {"id":"color-deep","type":"color","label":"Brand ground (deep green)","default":"#04342c"},
+    {"id":"color-teal","type":"color","label":"Outlines (teal)","default":"#067a68"},
+    {"id":"color-mint","type":"color","label":"Accent (mint)","default":"#00e0bd"},
+    {"id":"color-ink","type":"color","label":"Ink","default":"#111113"},
+    {"id":"color-paper","type":"color","label":"Text (paper)","default":"#f7f6f2"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Ubuntu";
+        font-weight: 300;
+        font-style: normal;
+        src: url("assets/fonts/Ubuntu-300.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Ubuntu";
+        font-weight: 400;
+        font-style: normal;
+        src: url("assets/fonts/Ubuntu-400.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Ubuntu";
+        font-weight: 500;
+        font-style: normal;
+        src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Ubuntu";
+        font-weight: 700;
+        font-style: normal;
+        src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #0b1412;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        font-family: "Ubuntu", sans-serif;
+        color: #f7f6f2;
+      }
+      /* The desktop wallpaper: the ground every product shot shares. */
+      #bg {
+        position: absolute;
+        inset: 0;
+        background: var(--color-wall, #0b1412);
+      }
+      /* Paint order of the scene hosts (a later scene covers the one it replaces). */
+      #open {
+        z-index: 10;
+      }
+      #connect {
+        z-index: 11;
+      }
+      #ask {
+        z-index: 12;
+      }
+      #proof {
+        z-index: 13;
+      }
+      #pill {
+        z-index: 14;
+      }
+      #settings {
+        z-index: 15;
+      }
+      #control {
+        z-index: 16;
+      }
+      #end {
+        z-index: 17;
+      }
+      #title {
+        z-index: 30;
+      }
+      #captions {
+        z-index: 40;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="49.4"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div id="bg"></div>
+
+      <!-- A  title card on the brand ground; lifts like a curtain -->
+      <div
+        id="title"
+        data-composition-id="title"
+        data-composition-src="compositions/title.html"
+        data-start="0"
+        data-duration="3.9"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- B  open SikaDive, then sign in -->
+      <div
+        id="open"
+        data-composition-id="open"
+        data-composition-src="compositions/open.html"
+        data-start="3.3"
+        data-duration="7.2"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- C  schematic: connect and pick what to share -->
+      <div
+        id="connect"
+        data-composition-id="connect"
+        data-composition-src="compositions/connect.html"
+        data-start="9.9"
+        data-duration="4.4"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- D  ask by voice or text -->
+      <div
+        id="ask"
+        data-composition-id="ask"
+        data-composition-src="compositions/ask.html"
+        data-start="13.6"
+        data-duration="5.3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- E  proof: the real recording of the drawing test -->
+      <div
+        id="proof"
+        data-composition-id="proof"
+        data-composition-src="compositions/proof.html"
+        data-start="18.7"
+        data-duration="9.7"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- F  the pill bar -->
+      <div
+        id="pill"
+        data-composition-id="pill"
+        data-composition-src="compositions/pill.html"
+        data-start="28.4"
+        data-duration="4.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- G  settings in plain language -->
+      <div
+        id="settings"
+        data-composition-id="settings"
+        data-composition-src="compositions/settings.html"
+        data-start="32.7"
+        data-duration="5.2"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- H  staying in control -->
+      <div
+        id="control"
+        data-composition-id="control"
+        data-composition-src="compositions/control.html"
+        data-start="37.9"
+        data-duration="7.1"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- I  end card -->
+      <div
+        id="end"
+        data-composition-id="end"
+        data-composition-src="compositions/end.html"
+        data-start="44.5"
+        data-duration="4.9"
+        data-track-index="2"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- every caption of the film, on one track -->
+      <div
+        id="captions"
+        data-composition-id="captions"
+        data-composition-src="compositions/captions.html"
+        data-start="0"
+        data-duration="49.4"
+        data-track-index="3"
+        data-track-kind="captions"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+    </div>
+    <script>
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

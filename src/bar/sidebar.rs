@@ -158,7 +158,50 @@ pub fn format_rate(bits_per_second: f64) -> String {
     }
 }
 
+/// Most earlier turns handed to a new connection, and the most characters kept of each.
+const RECAP_TURNS: usize = 8;
+const RECAP_TURN_CHARS: usize = 320;
+
 impl BarState {
+    /// The session notes for a new connection, followed by a recap of the conversation so
+    /// far. Every connection starts with an empty memory on the service's side; without the
+    /// recap, reconnecting (after Stop, a dropped link or the service's idle timeout) makes
+    /// the model ask what you were talking about. Spoken questions are not transcribed
+    /// locally, so the recap holds typed questions and the answers. "Clear log" empties it.
+    pub(super) fn context_with_recap(
+        &self,
+        notes: Option<String>,
+        skip_newest_question: bool,
+    ) -> Option<String> {
+        let mut turns = conversation_turns(&self.logs);
+        // The question being sent with this connection is not history yet.
+        if skip_newest_question && turns.last().is_some_and(|(mine, _)| *mine) {
+            turns.pop();
+        }
+        if turns.is_empty() {
+            return notes;
+        }
+        let start = turns.len().saturating_sub(RECAP_TURNS);
+        let mut recap = String::from(
+            "Earlier in this conversation, before this connection (oldest first). \
+             It is background for follow-up questions: do not repeat or redo it.",
+        );
+        for (mine, text) in &turns[start..] {
+            let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let short: String = text.chars().take(RECAP_TURN_CHARS).collect();
+            recap.push_str(if *mine {
+                "\nThe user typed: "
+            } else {
+                "\nYou answered: "
+            });
+            recap.push_str(&short);
+        }
+        Some(match notes {
+            Some(notes) => format!("{notes}\n\n{recap}"),
+            None => recap,
+        })
+    }
+
     /// Show a section and keep the matching pane open for code that reads `pane`.
     pub(super) fn show_section(&mut self, section: NavSection) {
         self.nav = section;
@@ -1035,7 +1078,7 @@ impl BarApp {
                 &p,
                 false,
                 "Answers stay on screen",
-                "Auto replaces each answer and removes it once read.",
+                "Until next keeps the last answer, so a follow-up has its context.",
                 |ui| {
                     save |= kit::choice(
                         ui,
@@ -1323,6 +1366,51 @@ mod tests {
         state.apply_event(SessionEvent::State(ConnectionState::Disconnected));
         assert_eq!(state.network.total(), 2_100_000);
         assert!(!state.network.live);
+    }
+
+    #[test]
+    fn a_new_connection_is_told_what_was_said_before() {
+        let mut state = BarState::new(Options::parse_from(["freefall", "--bar"]));
+        // Nothing said yet: the notes pass through untouched.
+        assert_eq!(state.context_with_recap(None, false), None);
+        assert_eq!(
+            state
+                .context_with_recap(Some("Be brief.".into()), false)
+                .as_deref(),
+            Some("Be brief.")
+        );
+
+        state.push_log(LogKind::User, "You: Why does line 19 fail?");
+        state.apply_event(SessionEvent::Reply(
+            "The name is   speed,\nnot sped.".into(),
+        ));
+        state.push_log(LogKind::Status, "Disconnected");
+        state.push_log(LogKind::User, "You: Fix it for me");
+
+        // The question travelling with this connection is left out; notes come first.
+        let context = state
+            .context_with_recap(Some("Be brief.".into()), true)
+            .expect("recap");
+        assert!(context.starts_with("Be brief.\n\nEarlier in this conversation"));
+        assert!(context.ends_with(
+            "\nThe user typed: Why does line 19 fail?\nYou answered: The name is speed, not sped."
+        ));
+        assert!(!context.contains("Fix it for me") && !context.contains("Disconnected"));
+        // Without a new question, every turn is history.
+        let all = state.context_with_recap(None, false).expect("recap");
+        assert!(all.ends_with("\nThe user typed: Fix it for me"));
+
+        // Only the newest turns travel, each cut to a sensible length.
+        for i in 0..20 {
+            state.apply_event(SessionEvent::Reply(format!(
+                "answer {i} {}",
+                "x".repeat(900)
+            )));
+        }
+        let long = state.context_with_recap(None, false).expect("recap");
+        assert_eq!(long.matches("\nYou answered: ").count(), RECAP_TURNS);
+        assert!(long.contains("answer 19") && !long.contains("answer 11 "));
+        assert!(long.len() < 4000);
     }
 
     #[test]

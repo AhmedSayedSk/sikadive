@@ -2673,7 +2673,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_bar_replaces_a_stale_answer_and_removes_a_finished_one() -> Result<()> {
         use crate::renderer::{Applied, Request};
-        let opts = Options::parse_from(["freefall", "--bar"]);
+        let mut opts = Options::parse_from(["freefall", "--bar"]);
+        opts.apply_config(&crate::config::ConfigFile {
+            answers: Some(crate::config::AnswerLifetime::Auto),
+            ..Default::default()
+        });
         let trace = Trace::default();
         let mut backend = Backend::open(&opts).await?;
         // A stand-in overlay that records what it is asked to draw.

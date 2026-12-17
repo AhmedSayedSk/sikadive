@@ -159,7 +159,7 @@ impl Screen {
                 if opts.answer_lifetime() == crate::config::AnswerLifetime::Keep {
                     context.push_str(" and keep it visible until the next request.");
                 } else {
-                    context.push_str(". This client removes each answer from the screen by itself when the next one starts, so do not erase your earlier replies.");
+                    context.push_str(". This client removes each answer from the screen by itself when the next one starts, so do not erase your earlier replies. Your last reply stays on screen until then: treat it as the context of a follow-up question.");
                 }
             }
             if opts.has_local_actions() {

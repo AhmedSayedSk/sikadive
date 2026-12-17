@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+  <body>
+    <template>
+      <style>
+        #root {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+        }
+        #ctl-in {
+          position: absolute;
+          inset: 0;
+          background: var(--color-wall, #0b1412);
+        }
+        #ctl-cam {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          transform-origin: 0 0;
+        }
+        #ctl-plate {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          display: block;
+        }
+        .ctl-ring {
+          position: absolute;
+          border: 3px solid var(--color-mint, #00e0bd);
+          border-radius: 16px;
+          opacity: 0;
+        }
+        /* Round the real row "Stop everything ... Esc Esc". */
+        #ctl-ring-stop {
+          left: 704px;
+          top: 290px;
+          width: 762px;
+          height: 80px;
+        }
+        /* Round the real row "Internet use". */
+        #ctl-ring-net {
+          left: 704px;
+          top: 540px;
+          width: 762px;
+          height: 82px;
+        }
+        /* Round the real usage card in the sidebar. */
+        #ctl-ring-card {
+          left: 441px;
+          top: 718px;
+          width: 224px;
+          height: 131px;
+        }
+        /* While the Help pane fills the frame it dissolves into the wallpaper above the caption. */
+        #ctl-scrim {
+          position: absolute;
+          left: 0;
+          top: 765px;
+          width: 1920px;
+          height: 315px;
+          background: linear-gradient(
+            to bottom,
+            rgba(11, 20, 18, 0) 0px,
+            rgba(11, 20, 18, 0.96) 86px,
+            #0b1412 120px
+          );
+        }
+        #ctl-cursor {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 30px;
+          height: 44px;
+          overflow: visible;
+          transform-origin: 0 0;
+        }
+      </style>
+
+      <div id="root" data-composition-id="control" data-width="1920" data-height="1080">
+        <div id="ctl-in">
+          <div id="ctl-cam" data-layout-allow-overflow>
+            <img
+              id="ctl-plate"
+              class="clip"
+              src="assets/bar-help.png"
+              alt=""
+              data-start="0"
+              data-duration="7.1"
+              data-track-index="0"
+            />
+            <div id="ctl-ring-stop" class="ctl-ring"></div>
+            <div id="ctl-ring-net" class="ctl-ring"></div>
+            <div id="ctl-ring-card" class="ctl-ring"></div>
+            <svg id="ctl-cursor" viewBox="0 0 30 44" aria-hidden="true">
+              <path
+                d="M2 2 L2 33 L10 25.6 L15.6 39.4 L21 37.2 L15.4 23.6 L27 23.6 Z"
+                fill="#ffffff"
+                stroke="#111113"
+                stroke-width="2.4"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div id="ctl-scrim"></div>
+        </div>
+      </div>
+
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true });
+          const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
+          // Starts on the framing the Settings shot ended on, so the click reads as the cut.
+          const FROM_SETTINGS = pose(1.55, 340.5, 474);
+          const STAY = pose(1.6, 360, 232);
+          const SENT = pose(1.6, 360, 455);
+
+          tl.set("#ctl-cam", FROM_SETTINGS, 0);
+          tl.set("#ctl-cursor", { x: 548, y: 508, scale: 0.86, transformOrigin: "0 0" }, 0);
+
+          // The press releases, the camera travels up to "Staying in control", the cursor leaves.
+          tl.fromTo(
+            "#ctl-cursor",
+            { scale: 0.86 },
+            { scale: 1, duration: 0.18, ease: "power2.out", immediateRender: false },
+            0.02,
+          );
+          tl.fromTo(
+            "#ctl-cam",
+            FROM_SETTINGS,
+            { ...STAY, duration: 0.85, ease: "power2.inOut", immediateRender: false },
+            0.08,
+          );
+          tl.fromTo(
+            "#ctl-cursor",
+            { x: 548, y: 508 },
+            { x: 250, y: 760, duration: 0.7, ease: "power2.in", immediateRender: false },
+            0.3,
+          );
+          // The scrim arrives with the framing: before it, the white editor is still below the window.
+          tl.fromTo(
+            "#ctl-scrim",
+            { opacity: 0 },
+            { opacity: 1, duration: 0.35, ease: "power1.inOut" },
+            0.6,
+          );
+
+          // Stop everything: Esc Esc.
+          tl.fromTo(
+            "#ctl-ring-stop",
+            { opacity: 0, scale: 1.04 },
+            { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
+            1.0,
+          );
+          tl.fromTo(
+            "#ctl-ring-stop",
+            { opacity: 1 },
+            { opacity: 0, duration: 0.2, ease: "power2.in", immediateRender: false },
+            3.25,
+          );
+
+          // Down to "Internet use" and the usage card (41.3 s film).
+          tl.fromTo(
+            "#ctl-cam",
+            STAY,
+            { ...SENT, duration: 0.8, ease: "power2.inOut", immediateRender: false },
+            3.4,
+          );
+          // Below the window there is the white editor now: the scrim would only muddy it.
+          tl.fromTo(
+            "#ctl-scrim",
+            { opacity: 1 },
+            { opacity: 0, duration: 0.6, ease: "power1.inOut", immediateRender: false },
+            3.4,
+          );
+          tl.fromTo(
+            "#ctl-ring-net",
+            { opacity: 0, scale: 1.04 },
+            { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
+            4.2,
+          );
+          tl.fromTo(
+            "#ctl-ring-card",
+            { opacity: 0, scale: 1.12 },
+            { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
+            4.65,
+          );
+
+          window.__timelines["control"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

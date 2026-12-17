@@ -34,9 +34,10 @@ pub const PLANNER_INTERVAL: std::ops::RangeInclusive<u64> = 5..=3600;
 pub enum AnswerLifetime {
     /// A new answer replaces the one before it, and a finished answer leaves by itself once
     /// there has been time to read it.
-    #[default]
     Auto,
-    /// An answer stays until the next one replaces it.
+    /// An answer stays until the next one replaces it. The default: the model reads its own
+    /// last answer off the screen, so a follow-up question still has its context.
+    #[default]
     NextAnswer,
     /// Nothing is removed automatically; only the model or "Clear drawings" erases.
     Keep,

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+  <body>
+    <template>
+      <style>
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 400;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-400.woff2") format("woff2");
+        }
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 500;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+        }
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 700;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+        }
+        #root {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+        }
+        /* The brand panel rises from the bottom edge: the curtain of the title, closing. */
+        #end-in {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+        }
+        /* The mark's own tile colour (three levels from the brand's #04342c), so the tile has no visible edge. */
+        #end-ground {
+          position: absolute;
+          inset: 0;
+          background: #01352d;
+        }
+        #end-mark {
+          position: absolute;
+          left: 192px;
+          top: 150px;
+          width: 220px;
+          height: 220px;
+        }
+        #end-mark-img {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 220px;
+          height: 220px;
+          display: block;
+        }
+        #end-word {
+          position: absolute;
+          left: 452px;
+          top: 150px;
+          height: 220px;
+          display: flex;
+          align-items: center;
+          font: 700 196px/1 "Ubuntu", sans-serif;
+          letter-spacing: -0.02em;
+          color: var(--color-paper, #f7f6f2);
+          white-space: nowrap;
+        }
+        .end-line {
+          position: absolute;
+          left: 192px;
+          white-space: nowrap;
+          color: var(--color-paper, #f7f6f2);
+        }
+        #end-what {
+          top: 440px;
+          font: 500 52px/1.2 "Ubuntu", sans-serif;
+        }
+        #end-repo {
+          top: 560px;
+          font: 700 70px/1.2 "Ubuntu", sans-serif;
+          color: var(--color-mint, #00e0bd);
+        }
+        #end-site {
+          top: 668px;
+          font: 700 70px/1.2 "Ubuntu", sans-serif;
+        }
+        #end-note {
+          top: 840px;
+          font: 400 36px/1.2 "Ubuntu", sans-serif;
+          color: #c9d6d1;
+        }
+      </style>
+
+      <div id="root" data-composition-id="end" data-width="1920" data-height="1080">
+        <div id="end-in">
+          <div id="end-ground"></div>
+          <div id="end-mark">
+            <img
+              id="end-mark-img"
+              class="clip"
+              src="assets/mark.png"
+              alt=""
+              data-start="0"
+              data-duration="4.9"
+              data-track-index="0"
+            />
+          </div>
+          <div id="end-word">SikaDive</div>
+          <div id="end-what" class="end-line">Free and open source for Linux and Windows</div>
+          <div id="end-repo" class="end-line">github.com/AhmedSayedSk/sikadive</div>
+          <div id="end-site" class="end-line">sikasio.com</div>
+          <div id="end-note" class="end-line">Works with OpenAI Skydive (unofficial) · MIT licence</div>
+        </div>
+      </div>
+
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true });
+
+          // Curtain rise over the Help shot (44.5 s film).
+          tl.fromTo("#end-in", { y: 1080 }, { y: 0, duration: 0.5, ease: "power3.inOut" }, 0);
+
+          // The mark lands, then the wordmark wipes in beside it.
+          tl.fromTo(
+            "#end-mark",
+            { opacity: 0, scale: 0.6 },
+            { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" },
+            0.42,
+          );
+          tl.fromTo(
+            "#end-word",
+            { clipPath: "inset(-10% 100% -10% -2%)" },
+            { clipPath: "inset(-10% -2% -10% -2%)", duration: 0.5, ease: "expo.out" },
+            0.66,
+          );
+
+          // What it is, then where to get it.
+          const lines = ["#end-what", "#end-repo", "#end-site", "#end-note"];
+          lines.forEach((sel, i) => {
+            tl.fromTo(
+              sel,
+              { opacity: 0, filter: "blur(8px)" },
+              { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power2.out" },
+              1.05 + i * 0.22,
+            );
+          });
+
+          window.__timelines["end"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

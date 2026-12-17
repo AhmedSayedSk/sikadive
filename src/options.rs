@@ -737,7 +737,7 @@ impl Options {
         use crate::config::AnswerLifetime;
         match self.loaded_config.answers {
             Some(lifetime) => lifetime,
-            None if self.bar => AnswerLifetime::Auto,
+            None if self.bar => AnswerLifetime::NextAnswer,
             None => AnswerLifetime::Keep,
         }
     }
@@ -1206,7 +1206,7 @@ mod tests {
     fn the_bar_tidies_answers_by_default_and_other_modes_keep_them() {
         use crate::config::AnswerLifetime;
         let mut bar = Options::parse_from(["freefall", "--bar"]);
-        assert_eq!(bar.answer_lifetime(), AnswerLifetime::Auto);
+        assert_eq!(bar.answer_lifetime(), AnswerLifetime::NextAnswer);
         let mut plain = Options::parse_from(["freefall"]);
         assert_eq!(plain.answer_lifetime(), AnswerLifetime::Keep);
 

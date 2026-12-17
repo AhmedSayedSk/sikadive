@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+  <body>
+    <template>
+      <style>
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 500;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+        }
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 700;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+        }
+        #root {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+        }
+        /* The whole card is one panel: it lifts like a curtain at the end of the shot. */
+        #title-in {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+        }
+        /* The mark's own tile colour (three levels from the brand's #04342c), so the tile has no visible edge. */
+        #title-ground {
+          position: absolute;
+          inset: 0;
+          background: #01352d;
+        }
+        #title-mark {
+          position: absolute;
+          left: 192px;
+          top: 250px;
+          width: 240px;
+          height: 240px;
+          display: block;
+        }
+        #title-word {
+          position: absolute;
+          left: 476px;
+          top: 250px;
+          height: 240px;
+          display: flex;
+          align-items: center;
+          font: 700 216px/1 "Ubuntu", sans-serif;
+          letter-spacing: -0.02em;
+          color: var(--color-paper, #f7f6f2);
+          white-space: nowrap;
+        }
+        #title-tag {
+          position: absolute;
+          left: 192px;
+          top: 584px;
+          width: 1536px;
+          font: 500 78px/1.24 "Ubuntu", sans-serif;
+          color: var(--color-paper, #f7f6f2);
+        }
+        .title-line {
+          display: block;
+          white-space: nowrap;
+        }
+        .title-w {
+          display: inline-block;
+          margin-right: 0.24em;
+        }
+        .title-acc {
+          color: var(--color-mint, #00e0bd);
+        }
+      </style>
+
+      <div id="root" data-composition-id="title" data-width="1920" data-height="1080">
+        <div id="title-in">
+          <div id="title-ground"></div>
+          <img
+            id="title-mark"
+            class="clip"
+            src="assets/mark.png"
+            alt=""
+            data-start="0"
+            data-duration="3.9"
+            data-track-index="0"
+          />
+          <div id="title-word">SikaDive</div>
+          <div id="title-tag">
+            <span class="title-line">
+              <span class="title-w">The</span><span class="title-w">AI</span
+              ><span class="title-w">that</span><span class="title-w">sees</span
+              ><span class="title-w">your</span><span class="title-w">screen</span>
+            </span>
+            <span class="title-line">
+              <span class="title-w">and</span><span class="title-w title-acc">draws</span
+              ><span class="title-w title-acc">the</span><span class="title-w title-acc">answer</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true });
+
+          // The lockup is on from frame 0 (the thumbnail). Only the tagline arrives.
+          tl.fromTo(
+            "#title-tag .title-w",
+            { opacity: 0, filter: "blur(8px)" },
+            { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power2.out", stagger: 0.07 },
+            0.35,
+          );
+
+          // Curtain lift: the brand panel leaves upward and uncovers the desktop.
+          tl.fromTo(
+            "#title-in",
+            { y: 0 },
+            { y: -1080, duration: 0.5, ease: "power3.inOut", immediateRender: false },
+            3.35,
+          );
+
+          window.__timelines["title"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

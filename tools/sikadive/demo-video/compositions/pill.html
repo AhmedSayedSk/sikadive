@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+  <body>
+    <template>
+      <style>
+        #root {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+        }
+        #pill-in {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          background: var(--color-wall, #0b1412);
+        }
+        /* The captured desktop, rebuilt from three crops at their captured places. */
+        #pill-cam {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          transform-origin: 0 0;
+        }
+        #pill-editor {
+          position: absolute;
+          left: 510px;
+          top: 500px;
+          width: 900px;
+          height: 520px;
+          display: block;
+        }
+        #pill-win {
+          position: absolute;
+          left: 427px;
+          top: 150px;
+          width: 1066px;
+          height: 606px;
+        }
+        #pill-win-img {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1066px;
+          height: 606px;
+          display: block;
+        }
+        #pill-bar {
+          position: absolute;
+          left: 739px;
+          top: 150px;
+          width: 442px;
+          height: 94px;
+          border-radius: 15px;
+          overflow: hidden;
+        }
+        #pill-bar-img {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 442px;
+          height: 94px;
+          display: block;
+        }
+        #pill-cursor {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 24px;
+          height: 35px;
+          overflow: visible;
+          transform-origin: 0 0;
+        }
+      </style>
+
+      <div id="root" data-composition-id="pill" data-width="1920" data-height="1080">
+        <div id="pill-in">
+          <div id="pill-cam" data-layout-allow-overflow>
+            <img
+              id="pill-editor"
+              class="clip"
+              src="assets/editor-small.png"
+              alt=""
+              data-start="0"
+              data-duration="4.5"
+              data-track-index="0"
+            />
+            <div id="pill-win">
+              <img
+                id="pill-win-img"
+                class="clip"
+                src="assets/win-ask.png"
+                alt=""
+                data-start="0"
+                data-duration="4.5"
+                data-track-index="1"
+              />
+            </div>
+            <div id="pill-bar">
+              <img
+                id="pill-bar-img"
+                class="clip"
+                src="assets/pill.png"
+                alt=""
+                data-start="0"
+                data-duration="4.5"
+                data-track-index="2"
+              />
+            </div>
+            <svg id="pill-cursor" viewBox="0 0 30 44" aria-hidden="true">
+              <path
+                d="M2 2 L2 33 L10 25.6 L15.6 39.4 L21 37.2 L15.4 23.6 L27 23.6 Z"
+                fill="#ffffff"
+                stroke="#111113"
+                stroke-width="2.4"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true });
+          const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
+          const DESK = pose(1.15, 125, 60);
+          const BAR = pose(2, 480, 120);
+
+          tl.set("#pill-cam", DESK, 0);
+          // Parked to the right of both framings until it is needed.
+          tl.set("#pill-cursor", { x: 1960, y: 640, transformOrigin: "0 0" }, 0);
+
+          // The window folds into the pill: one container becomes the other (28.9 s film).
+          tl.fromTo(
+            "#pill-win",
+            { scaleX: 1, scaleY: 1, transformOrigin: "50% 0%" },
+            { scaleX: 0.4146, scaleY: 0.1551, duration: 0.5, ease: "power3.inOut", immediateRender: false },
+            0.5,
+          );
+          tl.fromTo(
+            "#pill-win",
+            { opacity: 1 },
+            { opacity: 0, duration: 0.16, ease: "power2.in", immediateRender: false },
+            0.72,
+          );
+          tl.fromTo(
+            "#pill-bar",
+            { opacity: 0, scaleX: 1.18, scaleY: 1.5, transformOrigin: "50% 0%" },
+            { opacity: 1, scaleX: 1, scaleY: 1, duration: 0.26, ease: "power3.out" },
+            0.82,
+          );
+
+          // Push in on the pill.
+          tl.fromTo(
+            "#pill-cam",
+            DESK,
+            { ...BAR, duration: 0.8, ease: "power2.inOut", immediateRender: false },
+            1.0,
+          );
+
+          // The cursor takes the pill by its logo and drags it onto the editor.
+          tl.fromTo(
+            "#pill-cursor",
+            { x: 1960, y: 640 },
+            { x: 766, y: 186, duration: 0.8, ease: "power3.out", immediateRender: false },
+            1.75,
+          );
+          tl.fromTo(
+            "#pill-cursor",
+            { scale: 1 },
+            { scale: 0.86, duration: 0.1, ease: "power2.in", immediateRender: false },
+            2.58,
+          );
+          tl.fromTo(
+            "#pill-bar",
+            { x: 0, y: 0 },
+            { x: 200, y: 290, duration: 1.0, ease: "power2.inOut", immediateRender: false },
+            2.72,
+          );
+          tl.fromTo(
+            "#pill-cursor",
+            { x: 766, y: 186 },
+            { x: 966, y: 476, duration: 1.0, ease: "power2.inOut", immediateRender: false },
+            2.72,
+          );
+          tl.fromTo(
+            "#pill-cursor",
+            { scale: 0.86 },
+            { scale: 1, duration: 0.18, ease: "power2.out", immediateRender: false },
+            3.78,
+          );
+
+          // Whip out to the left; the Settings shot whips in from the right.
+          tl.fromTo(
+            "#pill-in",
+            { x: 0, opacity: 1, filter: "blur(0px)" },
+            { x: -420, opacity: 0, filter: "blur(14px)", duration: 0.2, ease: "power2.in", immediateRender: false },
+            4.3,
+          );
+
+          window.__timelines["pill"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

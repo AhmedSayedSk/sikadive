@@ -1,0 +1,8 @@
+# Build outputs and local state of the HyperFrames project.
+# The three deliverables live in docs/media and docs/images, not here.
+node_modules/
+renders/
+.hyperframes/
+# Scaffold notes for local tooling, not part of the project.
+AGENTS.md
+CLAUDE.md

@@ -4,12 +4,22 @@ The full technical guide: supported desktops, running, building, configuration, 
 diagnostics and development. For the overview, see the [README](../README.md).
 
 > [!NOTE]
-> SikaDive keeps Freefall's command-line name so upstream fixes merge cleanly: the program is
-> `freefall` (plus `freefall-rtc` and, on Linux, `freefall-wayland`), its window class is
-> `freefall-bar`, and its settings live in the `freefall` config folder.
+> **The command is `sikadive`.** With no arguments it opens the SikaDive window, and it works on this
+> computer's system (Linux or Windows) without `--mode`. An explicit
+> `--mode sandbox|android|linux|windows` is still respected. `sikadive --version` prints
+> `sikadive 0.11.1`.
+>
+> Under the hood, `sikadive` is the engine file `freefall` under its own name. The engine files keep
+> Freefall's names so upstream fixes merge cleanly: `freefall`, `freefall-rtc` and (on Linux)
+> `freefall-wayland` must stay in the same folder as `sikadive`. Also unchanged: the settings and state
+> folders are named `freefall`, the window class is `freefall-bar`, the GNOME extension is
+> `freefall-overlay@freefall.local`, and the default wake phrases are "hey freefall" / "stop freefall".
+> Started as `freefall`, the program behaves exactly as Freefall does (it needs `--mode linux --bar`
+> and so on).
 
 - [Supported environments](#supported-environments)
 - [Quick start](#quick-start)
+- [The SikaDive window](#the-sikadive-window)
 - [Build from source](#build-from-source)
 - [Configuration](#configuration)
 - [Hands-free wake word](#hands-free-wake-word)
@@ -24,7 +34,7 @@ diagnostics and development. For the overview, see the [README](../README.md).
 
 | Environment | Screen capture | Click-through ink overlay | Input & hotkeys | Audio (`--mic` / playback) |
 |---|---|---|---|---|
-| **Linux — GNOME** *(Wayland)* | XDG Desktop Portal `ScreenCast` + PipeWire (`restore_token`) | GNOME Shell 45–51 extension (`freefall --install-gnome-extension`) | `RemoteDesktop` + `libei` (EIS) with D-Bus fallback; Overview & workspace hotkeys | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
+| **Linux — GNOME** *(Wayland)* | XDG Desktop Portal `ScreenCast` + PipeWire (`restore_token`) | GNOME Shell 45–51 extension (`sikadive --install-gnome-extension`) | `RemoteDesktop` + `libei` (EIS) with D-Bus fallback; Overview & workspace hotkeys | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
 | **Linux — KDE Plasma** *(Wayland)* | XDG Desktop Portal `ScreenCast` + PipeWire (`restore_token`) | `wlr-layer-shell` (`xdg-output` matching + fractional scaling) | `RemoteDesktop` + `libei` (EIS) with D-Bus fallback; KRunner & KWin hotkeys | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
 | **Linux — Hyprland** *(Wayland)* | `grim` (focused or `--monitors all`) | `wlr-layer-shell` + fractional scaling | `hyprctl`, `freefall-wayland`, `wtype`/`ydotool`, launcher, described `Super` shortcuts | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
 | **Linux — Sway** *(Wayland)* | `grim` | `wlr-layer-shell` + fractional scaling | Compositor-scoped `freefall-wayland` + `wtype` | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
@@ -32,23 +42,23 @@ diagnostics and development. For the overview, see the [README](../README.md).
 | **Linux — X11** | RandR 1.5 (primary, connector or all) | X SHAPE 1.1 click-through ink and floating replies | XTest (`enigo`) | PulseAudio / PipeWire-Pulse (`pacat`) + `--system-audio` |
 | **Windows** *(x86_64)* | DXGI/GDI capture (`--monitors` / `--monitors all`) | Native Win32 layered window per monitor | `enigo` (`SendInput`) | WASAPI (`cpal`) + WASAPI loopback (`--system-audio`) |
 | **Android** *(on-device app, [`android/`](../android/))* | Shizuku `UserService` or Portal fallback | Two-window native overlay + draggable HUD pill | Shizuku `UiAutomation` / Portal touch and typing | Native Android WebRTC |
-| **Sandbox** *(default)* | Built-in synthetic two-button desktop | Rendered into the sandbox stream | Virtual pointer, keyboard and buttons | Optional |
+| **Sandbox** *(`--mode sandbox`)* | Built-in synthetic two-button desktop | Rendered into the sandbox stream | Virtual pointer, keyboard and buttons | Optional |
 
 <details>
 <summary><strong>Platform notes</strong></summary>
 
-- **GNOME:** Mutter has no `wlr-layer-shell`. Run `freefall --install-gnome-extension` to install the
+- **GNOME:** Mutter has no `wlr-layer-shell`. Run `sikadive --install-gnome-extension` to install the
   click-through overlay, then log out and in (or `gnome-extensions enable freefall-overlay@freefall.local`).
   Without it, capture, voice and input still work.
 - **GNOME & KDE portals:** the share dialog's single-use `restore_token` is saved under
   `$XDG_STATE_HOME/freefall/` (mode `0600`) so later connections skip the dialog. Granted permissions are
   respected strictly: a view-only share still shows ink, and denied input never falls back to other tools.
   Override the input path with `--portal-input dbus|eis`.
-- **Niri:** needs `WAYLAND_DISPLAY`, a live `NIRI_SOCKET` and the `niri` CLI (check with `freefall --doctor`).
+- **Niri:** needs `WAYLAND_DISPLAY`, a live `NIRI_SOCKET` and the `niri` CLI (check with `sikadive --doctor`).
   Capture, ink and pointer follow the output focused at start.
 - **Linux modifiers:** Skydive's `cmd` maps to `Super`; `Ctrl` stays the application shortcut key.
-- **Sandbox:** `freefall` with no flags starts a real Skydive session against a synthetic two-button task
-  without sharing your desktop.
+- **Sandbox:** `sikadive --mode sandbox` starts a real Skydive session against a synthetic two-button
+  task without sharing your desktop.
 
 </details>
 
@@ -56,35 +66,48 @@ diagnostics and development. For the overview, see the [README](../README.md).
 
 ## Quick start
 
+The examples use the `sikadive` command. After a Docker build it is `dist/sikadive`.
+
+> [!TIP]
+> **Windows:** the program file is `freefall.exe`. Double-click it to open the window (from a terminal:
+> `freefall.exe --mode windows --bar`), and add `--mode windows` to the other commands below, for
+> example `freefall.exe --mode windows --demo`. A copy of it named `sikadive.exe` takes the same short
+> commands as on Linux.
+
 ### 1. Try the click-through overlay offline (no account)
 
 ```sh
-freefall --mode linux --demo        # Windows: freefall.exe --mode windows --demo
+sikadive --demo
 ```
 
 Draws sample strokes, labels and eraser passes over your desktop without reading credentials, opening a
 network connection or injecting input.
 
-### 2. The floating control bar (`--bar`)
+### 2. Open the SikaDive window
 
 ```sh
-freefall --mode linux --bar         # Windows: freefall.exe --mode windows --bar
+sikadive
 ```
 
-- Starts as a compact pill with **Connect** and the **Mic** toggle; the chevron expands it to the
-  conversation view, toggles, **Test overlay**, **Log** and **Settings**.
-- **Settings** applies live and saves to `$XDG_CONFIG_HOME/freefall/config.toml`
-  (`%APPDATA%\freefall\config.toml` on Windows): UI size (100–150 %, default 130 %), theme, account,
-  reasoning effort, FPS, audio devices, wake word and `@ff` actions.
-- **Sign in** in the bar uses ChatGPT OAuth (browser PKCE, device-code fallback) — no terminal needed.
-- Press **Esc Esc** while the bar is focused to stop the session, release held input and clear the overlay.
+- The first run opens the full window on **Ask**. Press **Sign in** — it uses ChatGPT OAuth (browser
+  PKCE, device-code fallback), so no terminal is needed — then **Connect**, and pick what to share in
+  your desktop's own dialog.
+- Ask out loud, or type a question and press Enter. If you are not connected yet, Enter connects and
+  sends it.
+- Press **Esc Esc** while the window is focused to stop the session, release held input and clear the
+  overlay.
+- Settings save by themselves to `$XDG_CONFIG_HOME/freefall/config.toml`
+  (`%APPDATA%\freefall\config.toml` on Windows).
+- To open the window together with other options, add `--bar`: `sikadive --bar --idle-timeout 180`
+  disconnects after three idle minutes and leaves the window ready to reconnect.
 - Hyprland: add a window rule for class `freefall-bar` (`float`, `decorate = false`, `no_shadow`, `no_blur`).
-- `--idle-timeout 180` disconnects after three idle minutes and leaves the bar ready to reconnect.
+
+Every part of the window is described in [The SikaDive window](#the-sikadive-window).
 
 ### 3. Voice and text from a terminal
 
 ```sh
-freefall --mode linux --mic --interactive --timeout 300
+sikadive --mic --interactive --timeout 300
 ```
 
 Wait for `[READY]`, switch to the window you want help with, and speak or type. `/overlay off|on`,
@@ -94,10 +117,106 @@ and `--speak-labels` for local speech readback.
 ### 4. Optional browser control page (`--ui`)
 
 ```sh
-freefall --mode linux --ui --timeout 300
+sikadive --ui --timeout 300
 ```
 
 Open the printed loopback address in Chrome or Chromium.
+
+---
+
+## The SikaDive window
+
+A small app with a sidebar. You can drag it from any empty space. It reopens the way you left it — as
+the full window or as the compact pill — and the first run opens the full window.
+
+<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: the rail on the left with the five sections, the usage card and the Sign in button; on the right the status badge, microphone, shrink and close buttons, three questions to try, the question box and the option chips.">
+
+- **On the left (the rail):** the logo, the five sections, the usage card, and one main button pinned
+  at the bottom — **Sign in**, **Connect** or **Stop**, whichever is the next step (**Cancel** while it
+  is connecting).
+- **At the top of every section:** its title with one line of guidance, and on the right the status
+  badge (**Ready**, **Connecting…** or **Live**), the microphone button, shrink-to-pill and close.
+- A confirmation request or the sign-in panel shows in whichever section you are in.
+
+| Section | What is in it |
+|---|---|
+| **Ask** | The conversation: your questions and the answers as chat bubbles. While it is empty it tells you the next step and offers three questions to try ("What am I looking at?", "Explain this error", "Show me where to click"). Below it: the question box and **Send**, the option chips **Draw on screen**, **Share audio** and **Wake word**, **Clear drawings**, and two panes — **Instructions** (notes and rules for this session only) and **Planner**. |
+| **Activity** | The session log: everything that happened in this session. |
+| **Settings** | Everyday options in plain language, then **Advanced settings** — see [Settings](#settings). |
+| **Account** | Your ChatGPT sign-in and saved accounts. |
+| **Help** | Staying in control (Esc twice stops everything), what is shared, letting the AI click and type, internet use, **Test drawings**, **Run checks**, and links to this guide and the issue tracker. |
+
+**The compact pill.** The shrink button turns the window into a small pill with a short question box,
+the microphone button and the main button. Its arrow opens the full window again.
+
+<img src="images/sikadive-help.webp" width="760" alt="The Help section: Stop everything with Esc Esc, What is shared, Let the AI click and type, Internet use, then Test drawings and Run checks buttons and links to the user guide and issue tracker.">
+
+### Settings
+
+Each row has a name, one line that explains it, and its control. Changes save by themselves.
+
+| Group | Options |
+|---|---|
+| **Appearance** | **Text size** (100, 115, 130 or 150 %) · **Theme** (Light or Dark) |
+| **Voice** | **Microphone on at start** · **Wake word** · **Speak replies aloud** |
+| **Screen and control** | **Draw answers on screen** · **Answers stay on screen** (Auto, Until next, Always) · **Connect when SikaDive opens** · **Keep running in the tray** |
+
+**Advanced settings** opens the expert options in tabs: **General**, **Audio**, **Wake word**,
+**Actions**, **Planner** and **Checks**. It repeats nothing from the groups above, and it shows only the
+rows that apply to your desktop. **General** holds, among others, **Thinking effort** and **Screen
+updates** (how many pictures of your screen are sent each second).
+
+<img src="images/sikadive-advanced.webp" width="760" alt="Settings with Advanced settings open: the three plain-language groups, then a card with the tabs General, Audio, Wake word, Actions, Planner and Checks, showing the config file location, floating replies, session options and thinking effort.">
+
+### Answers on screen
+
+Freefall leaves a drawn answer in place until the AI erases it, so in a long spoken conversation old
+answers pile up. SikaDive tidies the screen by itself:
+
+- **A new answer replaces the one before it.** The first drawing that arrives after you have spoken or
+  typed again (and at least 2 seconds after the previous drawing), or after 8 quiet seconds, clears
+  what was there first.
+- **A finished answer can leave by itself** (Auto only) after a reading time: 10 seconds plus 0.09 seconds for each
+  character of text — never less than 15 seconds, never more than 90. A 100-character answer stays
+  19 seconds. The time counts from the AI's last action, so the answer waits while the AI is still
+  working. It also stays at least 8 seconds after you last spoke or typed.
+- **The small status note** (for example "Opening Settings…") clears 8 seconds after the AI goes idle.
+
+Choose how this works in **Settings → Screen and control → Answers stay on screen**:
+
+| In Settings | In `config.toml` | What happens |
+|---|---|---|
+| **Until next** (default) | `answers = "next_answer"` | An answer stays until the next one replaces it. It is never timed out, so the AI can still see its last answer when you ask a follow-up. |
+| **Auto** | `answers = "auto"` | All of the above: a finished answer also clears itself. The AI reads the screen, so after an answer has cleared it may ask you to repeat what a follow-up refers to. |
+| **Always** | `answers = "keep"` | Nothing is removed automatically — only the AI or **Clear drawings** erases. |
+
+The SikaDive window uses Until next unless you choose otherwise. The other command-line modes
+(`--interactive`, `--ui`) keep answers, as Freefall does, unless `answers` is set in `config.toml`.
+
+### What a new connection remembers
+
+The service keeps a conversation only for as long as one connection lasts. After **Stop**, a dropped
+link or the service's own idle timeout, the next connection would start from nothing. SikaDive
+therefore adds a recap to the instructions of every new connection: the last 8 turns from the session
+log (typed questions and the answers, each cut to 320 characters). Spoken questions are not
+transcribed on your computer, so they are not in it. **Clear log** in Activity empties the recap.
+
+To see exactly what the service sent when something goes wrong, start with
+`sikadive --bar --trace /path/outside/the/project/trace.jsonl`. A trace can contain what you said
+and what was on screen, so keep it private.
+
+### The usage card
+
+The card in the rail, just above the main button, shows two things:
+
+- **Codex** — the share of your ChatGPT plan's Codex quota that is used, with a bar.
+- **Internet** — the total data of the current or last session, with "Sending X Mbps" while a session
+  is live. Hover over the card to see how much was sent and received, and the current upload and
+  download speed.
+
+The internet numbers come from the connection's own byte counters (WebRTC), reported once a second.
+Nothing is sent until you connect. A session uploads your screen as video at up to about 3 Mbps while
+the picture changes; a lower **Screen updates** value in **Advanced settings → General** uses less.
 
 ---
 
@@ -111,6 +230,9 @@ SikaDive does not publish packages yet; build it from this repository.
 tools/sikadive/build.sh          # format check, clippy, tests and release binaries into dist/
 tools/sikadive/build.sh build    # release binaries only
 ```
+
+Both leave `dist/sikadive` — the command you run — beside the engine files `freefall`, `freefall-rtc`
+and `freefall-wayland`.
 
 **Natively** — stable Rust 1.85+, `curl`, `tar`, `patch`, and the OpenH264 / Opus build headers:
 
@@ -136,8 +258,15 @@ tools/sikadive/build.sh build    # release binaries only
 ./scripts/prepare-deps.sh && cargo build --release --locked --bins
 ```
 
-Keep `freefall`, `freefall-rtc` and `freefall-wayland` together. Optional runtime tools: `pacat` for
-audio, `espeak-ng` for `--speak-labels`, and `grim` / `wtype` / a launcher on Hyprland, Sway and Niri.
+A native build names the program `freefall`. To get the `sikadive` command, add a link beside it:
+
+```sh
+ln -s freefall target/release/sikadive
+```
+
+Keep `sikadive`, `freefall`, `freefall-rtc` and `freefall-wayland` together in one folder. Optional
+runtime tools: `pacat` for audio, `espeak-ng` for `--speak-labels`, and `grim` / `wtype` / a launcher on
+Hyprland, Sway and Niri.
 
 **Windows** — Rust (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, CMake, NASM and Git:
 
@@ -146,6 +275,9 @@ pwsh -File scripts\prepare-deps.ps1
 $env:CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 cargo build --release --locked --bin freefall --bin freefall-rtc
 ```
+
+This gives `freefall.exe` and `freefall-rtc.exe`; keep them together. Copy `freefall.exe` to
+`sikadive.exe` beside them if you want the short `sikadive` commands.
 
 ---
 
@@ -162,6 +294,7 @@ reasoning_effort = "low"
 fps = 10.0
 mic = true
 overlay = true
+answers = "next_answer"   # SikaDive: "next_answer" (default), "auto" or "keep"
 typewriter = false
 hyprland_bindings = true
 monitors = "focused"
@@ -176,25 +309,31 @@ threshold = 0.25
 chimes = true
 ```
 
+- **Answers on screen:** `answers` decides when a drawn answer is removed again — `"auto"` (a new
+  answer replaces the last one, and a finished answer clears itself), `"next_answer"` (replaced by the
+  next answer, never timed out) or `"keep"` (nothing is removed automatically). See
+  [Answers on screen](#answers-on-screen).
 - **Multi-monitor:** `--monitors all`, `--monitors 2`, `--monitors DP-2`, or **Settings**.
-  `freefall --list-displays` lists X11 connectors.
+  `sikadive --list-displays` lists X11 connectors.
 - **Hyprland shortcuts:** described `Super` binds are shared on connect; turn off with
   `--no-hyprland-bindings` or `hyprland_bindings = false`.
 - **Typewriter replies** on layer-shell desktops: `--typewriter` or `typewriter = true`.
-- **Preview the exact instructions** before connecting: `freefall --mode linux --print-context`.
+- **Preview the exact instructions** before connecting: `sikadive --print-context`.
 
 ## Hands-free wake word
 
-Off by default. Turn it on from the **Wake** chip, in **Settings**, or with `--wake-word`. On standby the
-microphone stays 100 % local; say the start phrase to connect and the stop phrase to hang up (same as
-**Esc Esc**). The ~17 MB offline model is downloaded once and SHA-256 verified into
-`$XDG_DATA_HOME/freefall/models/`. Tune with `--wake-phrase`, `--stop-phrase` and `--wake-threshold`.
+Off by default. Turn it on with the **Wake word** chip in **Ask**, in **Settings → Voice**, or with
+`--wake-word`. On standby the microphone stays 100 % local; say the start phrase to connect and the stop
+phrase to hang up (same as **Esc Esc**). The default phrases are still Freefall's — "hey freefall" and
+"stop freefall"; change them in **Settings → Advanced settings → Wake word**, or with `--wake-phrase`
+and `--stop-phrase` (`--wake-threshold` tunes the sensitivity). The ~17 MB offline model is downloaded
+once and SHA-256 verified into `$XDG_DATA_HOME/freefall/models/`.
 
 ## Named local actions (`@ff`)
 
 Give Skydive a fixed allowlist of local commands in `config.toml` under `[actions.<name>]` (or in
-**Settings → Actions**). Each name maps to an exact `argv`; extra arguments are never accepted. Output
-(up to 512 bytes) is composited into the outbound video only.
+**Settings → Advanced settings → Actions**). Each name maps to an exact `argv`; extra arguments are never
+accepted. Output (up to 512 bytes) is composited into the outbound video only.
 
 > [!CAUTION]
 > Actions run automatically as your user and their output is sent to Skydive. Only allowlist commands
@@ -203,10 +342,10 @@ Give Skydive a fixed allowlist of local commands in `config.toml` under `[action
 ## Parent-directed sessions (`--planner`)
 
 A parent Codex model sets directives for Skydive and checks the results; each parent turn uses
-**additional Codex quota**. Turn it on with **Planner → Direct Skydive** in the expanded bar or `--planner`:
+**additional Codex quota**. Turn it on with **Planner → Direct Skydive** under **Ask**, or with `--planner`:
 
 ```sh
-freefall --mode linux --interactive --timeout 1800 --planner \
+sikadive --interactive --timeout 1800 --planner \
   --prompt 'Review the open queue and identify the three most urgent items.'
 ```
 
@@ -218,10 +357,10 @@ session. Settings live under `[planner]` in `config.toml`. See the
 
 ## Diagnostics, sign-in and tracing
 
-- `freefall --probe` / `--doctor` checks helper tools, the display session, portals, the GNOME extension
-  and account endpoints without capturing the screen.
-- `freefall --login` (or **Sign in** in the bar) stores tokens privately (`0600`) and refreshes them.
-  Named profiles: **Settings → Account → + Add account**, or `freefall --login --account Work`.
+- `sikadive --doctor` (or `--probe`, or **Help → Run checks** in the window) checks helper tools, the
+  display session, portals, the GNOME extension and account endpoints without capturing the screen.
+- `sikadive --login` (or **Sign in** in the window) stores tokens privately (`0600`) and refreshes them.
+  Named profiles: **Account → + Add account**, or `sikadive --login --account Work`.
 - `--trace FILE` appends a private (`0600`) JSONL log of events and command results. See
   [protocol.md](protocol.md) for the wire protocol.
 
@@ -229,7 +368,20 @@ session. Settings live under `[planner]` in `config.toml`. See the
 
 ```sh
 tools/sikadive/build.sh test     # fmt, clippy -D warnings and the offline unit tests, in Docker
-tools/sikadive/shots.sh          # README screenshots and demo video from a private headless desktop
+tools/sikadive/shots.sh          # screenshots and the ink demo video from a private headless desktop
+```
+
+`shots.sh` regenerates every screenshot in a private headless desktop: it needs no account and sends
+nothing. It opens the window in a known state with these switches, which also help with automation:
+
+| Variable | Values | Effect |
+|---|---|---|
+| `SIKADIVE_BAR_EXPANDED` | `1` · `0` | Open as the full window (`1`) or the compact pill (`0`), whatever was remembered. |
+| `SIKADIVE_BAR_SECTION` | `ask` · `activity` · `settings` · `account` · `help` | Open on this section. |
+| `SIKADIVE_BAR_PANE` | `advanced` · `audio` · `wake` · `actions` · `checks` · `instructions` · `planner` | Also open one part: **Advanced settings** (`advanced`, or one of its tabs — use with the `settings` section), or the **Instructions** or **Planner** pane under **Ask**. |
+
+```sh
+SIKADIVE_BAR_EXPANDED=1 SIKADIVE_BAR_SECTION=settings SIKADIVE_BAR_PANE=advanced sikadive
 ```
 
 With the Nix shell: `direnv exec . just check`, `just test-headless`, `just test-ui`, `just test-audio`.

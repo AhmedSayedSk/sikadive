@@ -9,7 +9,7 @@
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-04342c.svg)](docs/USAGE.md#supported-environments)
 [![Rust](https://img.shields.io/badge/built%20with-Rust-111113.svg)](Cargo.toml)
 
-**[Features](#features)** · **[Screenshots](#screenshots)** · **[Get started](#get-started)** · **[Privacy](#privacy-and-safety)** · **[FAQ](#faq)** · **[Full guide](docs/USAGE.md)**
+**[Features](#features)** · **[How it works](#how-it-works)** · **[Screenshots](#screenshots)** · **[Get started](#get-started)** · **[Privacy](#privacy-and-safety)** · **[FAQ](#faq)** · **[Full guide](docs/USAGE.md)** · **[Contact](#maintainer)**
 
 </div>
 
@@ -36,28 +36,58 @@ ChatGPT / Codex account, and is made by [Sikasio](https://sikasio.com).
 
 | | |
 |---|---|
-| 🎙️ **Ask by voice or text** | Talk naturally or type in the bar. Answers come back as speech, text and drawings. |
+| 🎙️ **Ask by voice or text** | Talk naturally or type your question. Answers come back as speech, text and drawings. |
 | ✍️ **Answers drawn on your screen** | Arrows, boxes, underlines and labels over any app — and you can click straight through them. |
-| 💬 **Conversation view** | Your questions and the AI's replies as chat bubbles in the bar, not buried in a log. |
+| 🧹 **A tidy screen** | Each new answer replaces the one before it, so answers never pile up. If you like, a finished answer can also clear itself once you have had time to read it. |
+| 💬 **Conversation view** | Your questions and the AI's replies as chat bubbles, not buried in a log. |
 | 🖱️ **Hands-on help, when you allow it** | The AI can click, scroll and type for you. **Esc Esc** stops everything at once. |
-| 🔤 **Big, readable control bar** | 130 % UI size by default, 100–150 % in Settings, with the Sikasio dark theme. |
-| 🟢 **Always know the state** | A live status chip (Ready · Connecting · Live) and a Codex usage meter in the bar. |
+| 🧭 **Easy to find your way** | A sidebar with Ask, Activity, Settings, Account and Help; settings in plain words. |
+| 🔤 **Big, readable text** | 130 % UI size by default, 100–150 % in Settings, with the Sikasio dark theme. |
+| 🟢 **Always know the state** | A status badge (Ready · Connecting · Live), plus your Codex quota and the internet data used. |
 | 🔒 **Private by design** | Nothing is sent until you connect, and only the window you pick in the system share dialog. |
 | 👂 **Offline wake word** | Optional hands-free start and stop, recognised on your computer. |
 | 🧩 **Your own shortcuts** | Allowlisted local commands (`@ff`) the AI may run and read back. |
 | 🖥️ **Multi-monitor, many desktops** | GNOME, KDE Plasma, Hyprland, Sway, Niri, X11 and Windows 10/11. |
 
+## How it works
+
+<div align="center">
+
+<a href="docs/media/sikadive-demo.mp4"><img src="docs/images/sikadive-demo.webp" width="820" alt="Animated walkthrough of SikaDive: a question is asked in the SikaDive window, the answer is drawn over a code editor, then the Settings section and the Esc Esc stop are shown."></a>
+
+<sub>A short, silent walkthrough with captions, made from real SikaDive screens and a real recording of its offline drawing test.
+<a href="docs/media/sikadive-demo.mp4">Watch the full video (MP4)</a></sub>
+
+</div>
+
+1. **Open it.** Run `sikadive`. The window opens on **Ask**.
+2. **Sign in** once with your own ChatGPT account — the button is at the bottom left.
+3. **Connect**, then pick the window or screen to share in your desktop's own dialog. Nothing from your
+   screen or microphone is sent before this step.
+4. **Ask** out loud, or type a question and press Enter.
+5. **Read the answer on your screen.** Arrows, boxes and notes are drawn over the app, and you can click
+   straight through them. It stays while you ask follow-up questions, and the next answer replaces it.
+6. **Keep it out of the way.** Shrink the window to a small pill, or drag it anywhere by any empty space.
+7. **Stop at any time.** Press **Esc** twice in the SikaDive window: the session ends, the mouse and
+   keyboard are released and the drawings clear.
+
 ## Screenshots
 
 <div align="center">
 
-<img src="docs/images/sikadive-bar.webp" width="820" alt="The expanded SikaDive control bar: status chip, conversation area, prompt box, display picker, audio and overlay toggles and settings links.">
+<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a left rail with Ask, Activity, Settings, Account and Help, a usage card and the Sign in button; the Ask section offers three questions to try, the question box, and the Draw on screen, Share audio and Wake word options.">
 
-<sub><strong>The control bar</strong> — status, conversation, prompt, display picker and one-click toggles.</sub>
+<sub><strong>Ask</strong> — sections on the left, the conversation and your question on the right.</sub>
 
 <br><br>
 
-<img src="docs/images/sikadive-pill.webp" width="520" alt="The collapsed SikaDive pill with prompt, microphone and sign-in buttons.">
+<img src="docs/images/sikadive-settings.webp" width="820" alt="SikaDive Settings in plain language, in three groups: Appearance (text size, theme), Voice (microphone on at start, wake word, speak replies aloud) and Screen and control (draw answers on screen, how long answers stay, connect on open, keep running in the tray), with Advanced settings below.">
+
+<sub><strong>Settings in plain words</strong> — every option explains itself; expert options wait under Advanced.</sub>
+
+<br><br>
+
+<img src="docs/images/sikadive-pill.webp" width="520" alt="The compact SikaDive pill above a code editor: a short Ask box, the microphone button, Sign in, and buttons to open the full window or close.">
 
 <sub><strong>The compact pill</strong> — stays out of your way until you need it.</sub>
 
@@ -75,22 +105,24 @@ SikaDive is built from source for now (packages are on the [roadmap](GOAL.md)).
 
 ```sh
 git clone https://github.com/AhmedSayedSk/sikadive && cd sikadive
-tools/sikadive/build.sh build          # builds in Docker; binaries land in dist/
+tools/sikadive/build.sh build          # builds in Docker; the program lands in dist/
 ```
 
 Then:
 
 ```sh
-dist/freefall --mode linux --demo      # 1. try the click-through ink offline — no account needed
-dist/freefall --mode linux --bar       # 2. open the SikaDive bar, press Sign in, then Connect
+dist/sikadive --demo                   # 1. try the click-through ink offline — no account needed
+dist/sikadive                          # 2. open SikaDive, press Sign in, then Connect
 ```
 
-On GNOME, run `dist/freefall --install-gnome-extension` once for the drawing overlay, then log out and in.
+On GNOME, run `dist/sikadive --install-gnome-extension` once for the drawing overlay, then log out and in.
 Windows, native builds, configuration, wake word, local actions and diagnostics are in the
 **[full guide](docs/USAGE.md)**.
 
 > [!NOTE]
-> The program keeps Freefall's command name, `freefall`, so upstream fixes keep merging cleanly.
+> `sikadive` is the command you run. The engine files beside it keep Freefall's names (`freefall`,
+> `freefall-rtc`, `freefall-wayland`) so upstream fixes merge cleanly — keep them all in one folder.
+> Your settings are saved in a folder named `freefall` for the same reason.
 
 ## Privacy and safety
 
@@ -98,6 +130,8 @@ Windows, native builds, configuration, wake word, local actions and diagnostics 
 - **You choose what is shared** — one window or screen, in your desktop's own share dialog.
 - **Remote control is opt-in** in the same dialog, and **Esc Esc** stops the session and releases all input.
 - **Your sign-in token** goes only to OpenAI's sign-in and ChatGPT servers.
+- **You can see what a session uses** — the usage card shows your Codex quota and the internet data sent
+  and received.
 - Close windows with private data before you connect: everything visible in the shared window is sent.
 
 > [!IMPORTANT]
@@ -106,8 +140,8 @@ Windows, native builds, configuration, wake word, local actions and diagnostics 
 
 ## Roadmap
 
-Arabic and right-to-left text, an "always hide" list for private apps, safer defaults, a redesigned
-settings panel and installable packages. Progress is tracked in [GOAL.md](GOAL.md).
+Arabic and right-to-left text, an "always hide" list for private apps, safer defaults and installable
+packages. Progress is tracked in [GOAL.md](GOAL.md).
 
 ## FAQ
 
@@ -138,19 +172,49 @@ and `chatgpt.com`.
 Only if you allow remote control in the system dialog when you connect. Press **Esc Esc** at any time to
 stop the session and release all held input immediately.
 
+### Does it remember what we were talking about?
+Within one connection, yes — and the last answer stays on screen so a follow-up has something to point
+at. A new connection starts with an empty memory on the service's side, so SikaDive hands it a short
+recap of the conversation so far (your typed questions and the answers). Spoken questions are not
+written down on your computer, so the recap cannot include them. **Clear log** in Activity empties it.
+
+### Do answers stay on my screen?
+Only one at a time. A new answer replaces the one before it; the last answer stays so the AI can still
+see it when you ask a follow-up. To change this, open Settings → Screen and control → **Answers stay on
+screen**: **Until next** (default), **Auto** (a finished answer also clears itself after 15 to 90
+seconds, longer for longer text) or **Always**.
+
+### How much internet does SikaDive use?
+None until you connect. During a session your screen is sent as video, at up to about 3 Mbps while the
+picture changes. The usage card in the window shows the total and the current speed.
+
 ### Does SikaDive cost money?
-SikaDive itself is free. Skydive sessions use the quota of your own ChatGPT / Codex plan; the bar shows how
-much of it is used.
+SikaDive itself is free. Skydive sessions use the quota of your own ChatGPT / Codex plan; the usage card
+shows how much of it is used.
 
 ### How is SikaDive related to Freefall?
 SikaDive started as a fork of [Freefall](https://github.com/colonelpanic8/freefall) by Ivan Malison and
-keeps its protocol and platform code. SikaDive adds its own control bar design, conversation view, status
-chip, usage meter, larger UI and branding, and merges upstream fixes regularly.
+keeps its protocol and platform code. SikaDive adds its own sidebar design, plain-language settings,
+conversation view, status badge, usage card, answers that tidy themselves, larger UI and branding, and
+merges upstream fixes regularly.
 
 ### Who makes SikaDive?
-[Sikasio](https://sikasio.com) — source at
+[Sikasio](https://sikasio.com), led by Ahmed Sayed Sk — see [Maintainer](#maintainer). Source at
 [github.com/AhmedSayedSk/sikadive](https://github.com/AhmedSayedSk/sikadive). Issues and pull requests are
 welcome.
+
+## Maintainer
+
+**Ahmed Sayed Sk** — Technical Founder, [Sikasio](https://sikasio.com) · Cairo, Egypt
+
+Building autonomous AI workflows, realtime apps and scalable SaaS.
+
+- Email: [ahmed@sikasio.com](mailto:ahmed@sikasio.com)
+- Website: [sikasio.com](https://sikasio.com)
+- GitHub: [@AhmedSayedSk](https://github.com/AhmedSayedSk)
+
+For bugs and feature ideas, please [open an issue](https://github.com/AhmedSayedSk/sikadive/issues); for
+partnerships, custom builds or anything private, email directly.
 
 ## Credits and licence
 

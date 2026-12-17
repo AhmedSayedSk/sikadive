@@ -1958,6 +1958,7 @@ impl BarState {
             Some(draft)
         };
         let session_context = self.normalized_session_context();
+        let prompt_sent = prompt.is_some();
         self.connection = ConnectionState::Connecting;
         self.live_planner = Some(self.base_opts.planner_enabled());
         self.applied_session_context = Some(session_context.clone().unwrap_or_default());
@@ -1972,7 +1973,9 @@ impl BarState {
             overlay: self.overlay,
             hyprland_bindings: self.hyprland_bindings,
             monitors: self.monitors.clone(),
-            session_context,
+            // SikaDive: a new connection starts with no memory on the service's side, so
+            // hand it what was said before.
+            session_context: self.context_with_recap(session_context, prompt_sent),
         })
     }
 

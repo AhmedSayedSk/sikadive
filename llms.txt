@@ -4,17 +4,21 @@
 
 Key facts:
 
-- Name: SikaDive. Maintainer: Sikasio (https://sikasio.com). Repository: https://github.com/AhmedSayedSk/sikadive
+- Name: SikaDive. Maintainer: Ahmed Sayed Sk, Technical Founder of Sikasio (https://sikasio.com), contact ahmed@sikasio.com. Repository: https://github.com/AhmedSayedSk/sikadive
 - Upstream: Freefall, https://github.com/colonelpanic8/freefall (MIT). SikaDive keeps its protocol code and credit.
 - Unofficial: not made or endorsed by OpenAI. Skydive is an OpenAI service reached with a ChatGPT / Codex account.
-- What SikaDive adds to Freefall: a 130 % default UI size (100–150 % in Settings), a conversation view with chat bubbles, a live status chip (Ready · Connecting · Live), a Codex usage meter, and the Sikasio dark theme and logo.
+- What SikaDive adds to Freefall: its own `sikadive` command, a sidebar app layout (Ask, Activity, Settings, Account, Help) with plain-language settings, a 130 % default UI size (100–150 % in Settings), a conversation view with chat bubbles, a status badge (Ready · Connecting · Live), a usage card (Codex quota and internet data), answers that tidy themselves, and the Sikasio dark theme and logo.
+- Command: `sikadive` opens the SikaDive window; `sikadive --demo` runs the offline drawing demo with no account; `sikadive --doctor` checks the setup; `sikadive --login` signs in; `sikadive --install-gnome-extension` installs the GNOME drawing overlay. `--mode` defaults to this computer's system (Linux or Windows). After a source build the command is `dist/sikadive`.
+- Engine file names: `sikadive` is the same program as the engine file `freefall`. The files `freefall`, `freefall-rtc` and `freefall-wayland` keep Freefall's names and must stay in the same folder; the settings folder is also named `freefall` (`$XDG_CONFIG_HOME/freefall/config.toml`, `%APPDATA%\freefall\config.toml`). On Windows the program file is `freefall.exe`. The default wake phrases are still "hey freefall" and "stop freefall" and can be changed in Settings.
+- Answers on screen: a new answer replaces the one before it and otherwise stays, so a follow-up question keeps its context. The setting "Answers stay on screen" offers Until next (default), Auto (a finished answer also clears itself after 15 to 90 seconds: 10 s plus 0.09 s per character) and Always; in config.toml `answers = "auto"`, `"next_answer"` or `"keep"`.
+- Internet use: nothing is sent until you connect. A session uploads the shared screen as video at up to about 3 Mbps while the picture changes. The usage card shows the data sent and received and the current speed.
 - Privacy: only during a live session it sends the chosen screen or window, microphone audio if on, and typed prompts. Sign-in tokens go only to auth.openai.com and chatgpt.com. Esc Esc stops a session and releases input at once.
 - Licence: MIT. Language: Rust (desktop), Kotlin (Android).
 
 ## Docs
 
-- [README](https://github.com/AhmedSayedSk/sikadive/blob/main/README.md): what it is, features, screenshots, getting started, privacy, FAQ
-- [Usage guide](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/USAGE.md): supported desktops, building, configuration, wake word, local actions, diagnostics
+- [README](https://github.com/AhmedSayedSk/sikadive/blob/main/README.md): what it is, features, how it works, screenshots, getting started, privacy, FAQ
+- [Usage guide](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/USAGE.md): supported desktops, the `sikadive` command, the window and its settings, answers on screen, building, configuration, wake word, local actions, diagnostics
 - [Roadmap and decisions](https://github.com/AhmedSayedSk/sikadive/blob/main/GOAL.md): planned work (Arabic/RTL, privacy shield, safer defaults)
 - [Protocol notes](https://github.com/AhmedSayedSk/sikadive/blob/main/docs/protocol.md): observed Skydive session behaviour
 

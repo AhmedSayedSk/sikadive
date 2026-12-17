@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+  <body>
+    <template>
+      <style>
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 500;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+        }
+        @font-face {
+          font-family: "Ubuntu";
+          font-weight: 700;
+          font-style: normal;
+          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+        }
+        #root {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+        }
+        #proof-in {
+          position: absolute;
+          inset: 0;
+        }
+        /* One held framing, 1.3x, on the part of the desktop where SikaDive draws. */
+        #proof-cam {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          transform-origin: 0 0;
+        }
+        #proof-video {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1920px;
+          height: 1080px;
+          object-fit: contain;
+          display: block;
+        }
+        /* States what the footage is. */
+        #proof-tag {
+          position: absolute;
+          right: 192px;
+          top: 108px;
+          padding: 12px 24px 14px;
+          border: 2px solid var(--color-teal, #067a68);
+          border-radius: 14px;
+          background: var(--color-deep, #04342c);
+          font: 500 34px/1.2 "Ubuntu", sans-serif;
+          color: var(--color-paper, #f7f6f2);
+          white-space: nowrap;
+        }
+        #proof-tag b {
+          font-weight: 700;
+          color: var(--color-mint, #00e0bd);
+        }
+        #proof-dip {
+          position: absolute;
+          inset: 0;
+          background: #000000;
+          opacity: 0;
+        }
+      </style>
+
+      <div id="root" data-composition-id="proof" data-width="1920" data-height="1080">
+        <div id="proof-in">
+          <div id="proof-cam" data-layout-allow-overflow>
+            <video
+              id="proof-video"
+              class="clip"
+              src="assets/ink-demo.mp4"
+              muted
+              playsinline
+              data-start="0"
+              data-duration="9.7"
+              data-media-start="0.3"
+              data-track-index="0"
+            ></video>
+          </div>
+          <div id="proof-tag"><b>Real recording</b> · SikaDive's offline drawing test</div>
+          <div id="proof-dip"></div>
+        </div>
+      </div>
+
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true });
+          const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
+
+          // Editor edge to the right edge of the drawn box; the demo's own banner stays above the frame.
+          tl.set("#proof-cam", pose(1.3, 75, 215), 0);
+
+          // Fades up while the Ask shot blurs away (no filter on the footage itself).
+          tl.fromTo(
+            "#proof-in",
+            { opacity: 0 },
+            { opacity: 1, duration: 0.25, ease: "power2.out" },
+            0,
+          );
+
+          tl.fromTo(
+            "#proof-tag",
+            { opacity: 0, filter: "blur(8px)" },
+            { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power2.out" },
+            0.4,
+          );
+
+          // Dip before the cut to the next shot.
+          tl.fromTo(
+            "#proof-dip",
+            { opacity: 0 },
+            { opacity: 0.4, duration: 0.13, ease: "none" },
+            9.57,
+          );
+
+          window.__timelines["proof"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

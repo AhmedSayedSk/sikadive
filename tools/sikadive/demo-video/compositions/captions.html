@@ -7,10 +7,10 @@
     <template>
       <style>
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 700;
+          font-family: "Outfit";
+          font-weight: 800;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-ExtraBold.ttf") format("truetype");
         }
         #root {
           position: absolute;
@@ -21,7 +21,8 @@
           position: absolute;
           inset: 0;
         }
-        /* One card, always in the same place: left edge 192, bottom edge 972 (title-safe). */
+        /* One card, always in the same place: left edge 192, bottom edge 972 (title-safe).
+           An ink tile with cream words, outlined in cream all the way round. */
         .cap-card {
           position: absolute;
           left: 192px;
@@ -29,51 +30,65 @@
           display: flex;
           align-items: center;
           gap: 26px;
-          padding: 24px 40px 24px 26px;
-          border: 2px solid var(--color-teal, #067a68);
-          border-radius: 22px;
-          background: var(--color-deep, #04342c);
-          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-          font: 700 62px/1.1 "Ubuntu", sans-serif;
-          color: var(--color-paper, #f7f6f2);
+          padding: 22px 44px 24px 24px;
+          border: 3px solid var(--color-cream, #fff6e9);
+          border-radius: 30px;
+          background: var(--color-ink, #1e1b2e);
+          box-shadow: 0 16px 40px rgba(11, 20, 18, 0.45);
+          font: 800 62px/1.1 "Outfit", sans-serif;
+          color: var(--color-cream, #fff6e9);
           white-space: nowrap;
         }
-        /* The step number, in a filled chip. */
+        /* The step number, in a candy tile. */
         .cap-n {
           flex: none;
-          width: 66px;
-          height: 66px;
-          border-radius: 17px;
-          background: var(--color-mint, #00e0bd);
-          color: var(--color-deep, #04342c);
+          width: 70px;
+          height: 70px;
+          border-radius: 20px;
+          background: var(--color-yellow, #ffd23f);
+          color: var(--color-ink, #1e1b2e);
           display: flex;
           align-items: center;
           justify-content: center;
-          font: 700 46px/1 "Ubuntu", sans-serif;
+          padding-bottom: 4px;
+          font: 800 48px/1 "Outfit", sans-serif;
+        }
+        .cap-n-coral {
+          background: var(--color-coral, #ff7a6b);
+        }
+        .cap-n-mint {
+          background: var(--color-mint, #7ce0b5);
+        }
+        .cap-n-blue {
+          background: var(--color-blue, #8ec1ff);
+        }
+        .cap-n-violet {
+          background: var(--color-violet, #c4adff);
         }
         .cap-t {
           display: block;
+          padding-bottom: 4px;
         }
         /* The command, set as a terminal chip. */
         .cap-code {
           display: block;
           padding: 6px 22px 8px;
-          border: 2px solid var(--color-teal, #067a68);
-          border-radius: 14px;
+          border: 2px solid var(--color-mint, #7ce0b5);
+          border-radius: 16px;
           background: #0b1412;
-          color: var(--color-mint, #00e0bd);
+          color: var(--color-mint, #7ce0b5);
           font: 700 46px/1.1 "JetBrains Mono", monospace;
         }
         /* A key cap. */
         .cap-key {
           display: block;
-          padding: 4px 22px 6px;
-          border: 2px solid var(--color-paper, #f7f6f2);
+          padding: 2px 22px 6px;
+          border: 2px solid var(--color-cream, #fff6e9);
           border-bottom-width: 7px;
-          border-radius: 14px;
+          border-radius: 16px;
           background: #0b1412;
-          color: var(--color-paper, #f7f6f2);
-          font: 700 46px/1.1 "Ubuntu", sans-serif;
+          color: var(--color-cream, #fff6e9);
+          font: 800 46px/1.1 "Outfit", sans-serif;
         }
       </style>
 
@@ -90,7 +105,7 @@
           {"id":"cap4","type":"string","label":"3 Ask","default":"Ask by voice, or type your question"},
           {"id":"cap5","type":"string","label":"4 Answer","default":"The answer is drawn on your screen"},
           {"id":"cap6","type":"string","label":"4 Click-through","default":"Over your apps. Click straight through."},
-          {"id":"cap7","type":"string","label":"4 Replaces","default":"The next answer replaces the last one"},
+          {"id":"cap7","type":"string","label":"4 Erased and cleared","default":"Drawings can be erased or cleared"},
           {"id":"cap8","type":"string","label":"5 Pill","default":"Shrink it to a pill. Drag it anywhere."},
           {"id":"cap9","type":"string","label":"6 Settings","default":"Settings in plain language"},
           {"id":"cap10a","type":"string","label":"7 Stop, before the key","default":"Press"},
@@ -109,61 +124,61 @@
 
         <div id="cap-2" class="clip cap" data-start="7.1" data-duration="3.15" data-track-index="0">
           <div id="cap-2-card" class="cap-card">
-            <span class="cap-n">2</span>
+            <span class="cap-n cap-n-mint">2</span>
             <span class="cap-t" data-var-text="cap2">Sign in once with your ChatGPT account</span>
           </div>
         </div>
 
         <div id="cap-3" class="clip cap" data-start="10.4" data-duration="3.5" data-track-index="0">
           <div id="cap-3-card" class="cap-card">
-            <span class="cap-n">2</span>
+            <span class="cap-n cap-n-mint">2</span>
             <span class="cap-t" data-var-text="cap3">Press Connect, then pick what to share</span>
           </div>
         </div>
 
         <div id="cap-4" class="clip cap" data-start="14.3" data-duration="4.3" data-track-index="0">
           <div id="cap-4-card" class="cap-card">
-            <span class="cap-n">3</span>
+            <span class="cap-n cap-n-coral">3</span>
             <span class="cap-t" data-var-text="cap4">Ask by voice, or type your question</span>
           </div>
         </div>
 
         <div id="cap-5" class="clip cap" data-start="18.9" data-duration="3.2" data-track-index="0">
           <div id="cap-5-card" class="cap-card">
-            <span class="cap-n">4</span>
+            <span class="cap-n cap-n-violet">4</span>
             <span class="cap-t" data-var-text="cap5">The answer is drawn on your screen</span>
           </div>
         </div>
 
         <div id="cap-6" class="clip cap" data-start="22.2" data-duration="3.05" data-track-index="0">
           <div id="cap-6-card" class="cap-card">
-            <span class="cap-n">4</span>
+            <span class="cap-n cap-n-violet">4</span>
             <span class="cap-t" data-var-text="cap6">Over your apps. Click straight through.</span>
           </div>
         </div>
 
         <div id="cap-7" class="clip cap" data-start="25.35" data-duration="3" data-track-index="0">
           <div id="cap-7-card" class="cap-card">
-            <span class="cap-n">4</span>
-            <span class="cap-t" data-var-text="cap7">The next answer replaces the last one</span>
+            <span class="cap-n cap-n-violet">4</span>
+            <span class="cap-t" data-var-text="cap7">Drawings can be erased or cleared</span>
           </div>
         </div>
 
-        <div id="cap-8" class="clip cap" data-start="28.7" data-duration="3.9" data-track-index="0">
+        <div id="cap-8" class="clip cap" data-start="28.7" data-duration="4.3" data-track-index="0">
           <div id="cap-8-card" class="cap-card">
-            <span class="cap-n">5</span>
+            <span class="cap-n cap-n-mint">5</span>
             <span class="cap-t" data-var-text="cap8">Shrink it to a pill. Drag it anywhere.</span>
           </div>
         </div>
 
-        <div id="cap-9" class="clip cap" data-start="33.1" data-duration="4.65" data-track-index="0">
+        <div id="cap-9" class="clip cap" data-start="33.5" data-duration="4.65" data-track-index="0">
           <div id="cap-9-card" class="cap-card">
-            <span class="cap-n">6</span>
+            <span class="cap-n cap-n-blue">6</span>
             <span class="cap-t" data-var-text="cap9">Settings in plain language</span>
           </div>
         </div>
 
-        <div id="cap-10" class="clip cap" data-start="38.3" data-duration="3" data-track-index="0">
+        <div id="cap-10" class="clip cap" data-start="38.7" data-duration="3" data-track-index="0">
           <div id="cap-10-card" class="cap-card">
             <span class="cap-n">7</span>
             <span class="cap-t" data-var-text="cap10a">Press</span>
@@ -172,7 +187,7 @@
           </div>
         </div>
 
-        <div id="cap-11" class="clip cap" data-start="41.45" data-duration="3" data-track-index="0">
+        <div id="cap-11" class="clip cap" data-start="41.85" data-duration="3" data-track-index="0">
           <div id="cap-11-card" class="cap-card">
             <span class="cap-n">7</span>
             <span class="cap-t" data-var-text="cap11">Nothing is sent until you connect</span>
@@ -193,10 +208,10 @@
             [5, 18.9, 22.1],
             [6, 22.2, 25.25],
             [7, 25.35, 28.35],
-            [8, 28.7, 32.6],
-            [9, 33.1, 37.75],
-            [10, 38.3, 41.3],
-            [11, 41.45, 44.45],
+            [8, 28.7, 33.0],
+            [9, 33.5, 38.15],
+            [10, 38.7, 41.7],
+            [11, 41.85, 44.85],
           ];
 
           captions.forEach(([n, start, end]) => {
@@ -225,7 +240,7 @@
           });
 
           // The Esc key cap is pressed twice.
-          [39.25, 39.7].forEach((t) => {
+          [39.65, 40.1].forEach((t) => {
             tl.fromTo(
               "#cap-10-key",
               { y: 0 },

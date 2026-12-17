@@ -16,6 +16,7 @@
           inset: 0;
           background: var(--color-wall, #0b1412);
         }
+        /* The Help capture: the window is 427, 150, 1066 x 788. */
         #ctl-cam {
           position: absolute;
           left: 0;
@@ -32,45 +33,41 @@
           height: 1080px;
           display: block;
         }
+        /* Outline rings: ink, with a yellow line outside it. */
         .ctl-ring {
           position: absolute;
-          border: 3px solid var(--color-mint, #00e0bd);
-          border-radius: 16px;
+          border: 4px solid var(--color-ink, #1e1b2e);
+          border-radius: 18px;
+          box-shadow: 0 0 0 4px var(--color-yellow, #ffd23f);
           opacity: 0;
         }
-        /* Round the real row "Stop everything ... Esc Esc". */
+        /* Round the real row "Stop everything ... Esc Esc" (y 290-367). */
         #ctl-ring-stop {
-          left: 704px;
-          top: 290px;
-          width: 762px;
-          height: 80px;
+          left: 556px;
+          top: 298px;
+          width: 906px;
+          height: 66px;
         }
-        /* Round the real row "Internet use". */
+        /* Round the real row "Internet use" (y 526-623). */
         #ctl-ring-net {
-          left: 704px;
-          top: 540px;
-          width: 762px;
-          height: 82px;
+          left: 556px;
+          top: 531px;
+          width: 906px;
+          height: 86px;
         }
-        /* Round the real usage card in the sidebar. */
-        #ctl-ring-card {
-          left: 441px;
-          top: 718px;
-          width: 224px;
-          height: 131px;
-        }
-        /* While the Help pane fills the frame it dissolves into the wallpaper above the caption. */
-        #ctl-scrim {
+        /* The Help pane dissolves into the window's own cream above the caption. The ramp is clipped
+           to the window, and the clip travels with the camera. */
+        #ctl-ramp {
           position: absolute;
           left: 0;
-          top: 765px;
+          top: 770px;
           width: 1920px;
-          height: 315px;
+          height: 310px;
           background: linear-gradient(
             to bottom,
-            rgba(11, 20, 18, 0) 0px,
-            rgba(11, 20, 18, 0.96) 86px,
-            #0b1412 120px
+            rgba(255, 246, 233, 0) 0px,
+            rgba(255, 246, 233, 0.97) 50px,
+            #fff6e9 62px
           );
         }
         #ctl-cursor {
@@ -98,7 +95,6 @@
             />
             <div id="ctl-ring-stop" class="ctl-ring"></div>
             <div id="ctl-ring-net" class="ctl-ring"></div>
-            <div id="ctl-ring-card" class="ctl-ring"></div>
             <svg id="ctl-cursor" viewBox="0 0 30 44" aria-hidden="true">
               <path
                 d="M2 2 L2 33 L10 25.6 L15.6 39.4 L21 37.2 L15.4 23.6 L27 23.6 Z"
@@ -109,21 +105,33 @@
               />
             </svg>
           </div>
-          <div id="ctl-scrim"></div>
+          <div id="ctl-ramp"></div>
         </div>
       </div>
 
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true });
-          const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
+          const pose = ([s, ox, oy]) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
+          // The ramp's clip for a pose: the window's inner edge (429-1491, bottom 936) in frame pixels,
+          // as insets of the ramp box (0, 770, 1920 x 310). Where the window ends above the ramp the
+          // clip is empty, so nothing is laid over the editor.
+          const clip = ([s, ox, oy]) => {
+            const left = (429 - ox) * s;
+            const right = 1920 - (1491 - ox) * s;
+            const bottom = 1080 - (936 - oy) * s;
+            return "inset(0px " + right + "px " + bottom + "px " + left + "px round 0px 0px 36px 36px)";
+          };
           // Starts on the framing the Settings shot ended on, so the click reads as the cut.
-          const FROM_SETTINGS = pose(1.55, 340.5, 474);
-          const STAY = pose(1.6, 360, 232);
-          const SENT = pose(1.6, 360, 455);
+          const FROM_SETTINGS = [1.5, 320, 450];
+          // "Staying in control": the card ends just above the ramp.
+          const STAY = [1.6, 360, 159];
+          // A short push in on the last row of the card.
+          const SENT = [1.75, 411.5, 244];
 
-          tl.set("#ctl-cam", FROM_SETTINGS, 0);
-          tl.set("#ctl-cursor", { x: 548, y: 508, scale: 0.86, transformOrigin: "0 0" }, 0);
+          tl.set("#ctl-cam", pose(FROM_SETTINGS), 0);
+          tl.set("#ctl-ramp", { clipPath: clip(FROM_SETTINGS) }, 0);
+          tl.set("#ctl-cursor", { x: 490, y: 557, scale: 0.86, transformOrigin: "0 0" }, 0);
 
           // The press releases, the camera travels up to "Staying in control", the cursor leaves.
           tl.fromTo(
@@ -134,22 +142,21 @@
           );
           tl.fromTo(
             "#ctl-cam",
-            FROM_SETTINGS,
-            { ...STAY, duration: 0.85, ease: "power2.inOut", immediateRender: false },
+            pose(FROM_SETTINGS),
+            { ...pose(STAY), duration: 0.85, ease: "power2.inOut", immediateRender: false },
+            0.08,
+          );
+          tl.fromTo(
+            "#ctl-ramp",
+            { clipPath: clip(FROM_SETTINGS) },
+            { clipPath: clip(STAY), duration: 0.85, ease: "power2.inOut", immediateRender: false },
             0.08,
           );
           tl.fromTo(
             "#ctl-cursor",
-            { x: 548, y: 508 },
-            { x: 250, y: 760, duration: 0.7, ease: "power2.in", immediateRender: false },
+            { x: 490, y: 557 },
+            { x: 300, y: 760, duration: 0.7, ease: "power2.in", immediateRender: false },
             0.3,
-          );
-          // The scrim arrives with the framing: before it, the white editor is still below the window.
-          tl.fromTo(
-            "#ctl-scrim",
-            { opacity: 0 },
-            { opacity: 1, duration: 0.35, ease: "power1.inOut" },
-            0.6,
           );
 
           // Stop everything: Esc Esc.
@@ -166,18 +173,17 @@
             3.25,
           );
 
-          // Down to "Internet use" and the usage card (41.3 s film).
+          // Push in on "Internet use" (41.7 s film).
           tl.fromTo(
             "#ctl-cam",
-            STAY,
-            { ...SENT, duration: 0.8, ease: "power2.inOut", immediateRender: false },
+            pose(STAY),
+            { ...pose(SENT), duration: 0.8, ease: "power2.inOut", immediateRender: false },
             3.4,
           );
-          // Below the window there is the white editor now: the scrim would only muddy it.
           tl.fromTo(
-            "#ctl-scrim",
-            { opacity: 1 },
-            { opacity: 0, duration: 0.6, ease: "power1.inOut", immediateRender: false },
+            "#ctl-ramp",
+            { clipPath: clip(STAY) },
+            { clipPath: clip(SENT), duration: 0.8, ease: "power2.inOut", immediateRender: false },
             3.4,
           );
           tl.fromTo(
@@ -185,12 +191,6 @@
             { opacity: 0, scale: 1.04 },
             { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
             4.2,
-          );
-          tl.fromTo(
-            "#ctl-ring-card",
-            { opacity: 0, scale: 1.12 },
-            { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
-            4.65,
           );
 
           window.__timelines["control"] = tl;

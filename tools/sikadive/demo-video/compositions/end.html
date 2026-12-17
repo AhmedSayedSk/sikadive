@@ -7,29 +7,29 @@
     <template>
       <style>
         @font-face {
-          font-family: "Ubuntu";
+          font-family: "Outfit";
           font-weight: 400;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-400.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-Regular.ttf") format("truetype");
         }
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 500;
+          font-family: "Outfit";
+          font-weight: 600;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-SemiBold.ttf") format("truetype");
         }
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 700;
+          font-family: "Outfit";
+          font-weight: 800;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-ExtraBold.ttf") format("truetype");
         }
         #root {
           position: absolute;
           inset: 0;
           overflow: hidden;
         }
-        /* The brand panel rises from the bottom edge: the curtain of the title, closing. */
+        /* The panel rises from the bottom edge: the curtain of the title, closing. */
         #end-in {
           position: absolute;
           left: 0;
@@ -37,62 +37,95 @@
           width: 1920px;
           height: 1080px;
         }
-        /* The mark's own tile colour (three levels from the brand's #04342c), so the tile has no visible edge. */
+        /* The window's own cream. */
         #end-ground {
           position: absolute;
           inset: 0;
-          background: #01352d;
+          background: var(--color-cream, #fff6e9);
         }
         #end-mark {
           position: absolute;
           left: 192px;
-          top: 150px;
-          width: 220px;
-          height: 220px;
+          top: 130px;
+          width: 200px;
+          height: 200px;
         }
         #end-mark-img {
           position: absolute;
           left: 0;
           top: 0;
-          width: 220px;
-          height: 220px;
+          width: 200px;
+          height: 200px;
           display: block;
         }
         #end-word {
           position: absolute;
-          left: 452px;
-          top: 150px;
-          height: 220px;
+          left: 432px;
+          top: 130px;
+          height: 200px;
           display: flex;
           align-items: center;
-          font: 700 196px/1 "Ubuntu", sans-serif;
+          font: 800 190px/1 "Outfit", sans-serif;
           letter-spacing: -0.02em;
-          color: var(--color-paper, #f7f6f2);
+          color: var(--color-ink, #1e1b2e);
           white-space: nowrap;
+        }
+        /* Four candy blocks: the colours of the rail's tiles, as on the title card. */
+        .end-block {
+          position: absolute;
+          width: 92px;
+          height: 92px;
+          border-radius: 26px;
+        }
+        #end-block-1 {
+          left: 1528px;
+          top: 130px;
+          background: var(--color-coral, #ff7a6b);
+        }
+        #end-block-2 {
+          left: 1636px;
+          top: 130px;
+          background: var(--color-mint, #7ce0b5);
+        }
+        #end-block-3 {
+          left: 1528px;
+          top: 238px;
+          background: var(--color-blue, #8ec1ff);
+        }
+        #end-block-4 {
+          left: 1636px;
+          top: 238px;
+          background: var(--color-violet, #c4adff);
         }
         .end-line {
           position: absolute;
           left: 192px;
           white-space: nowrap;
-          color: var(--color-paper, #f7f6f2);
+          color: var(--color-ink, #1e1b2e);
         }
         #end-what {
-          top: 440px;
-          font: 500 52px/1.2 "Ubuntu", sans-serif;
+          top: 390px;
+          font: 600 56px/1.2 "Outfit", sans-serif;
+        }
+        /* Where to get it: a yellow tile, and the maker's site in an ink tile. */
+        .end-tile {
+          padding: 24px 48px 30px;
+          border-radius: 40px;
+          font: 800 68px/1.2 "Outfit", sans-serif;
         }
         #end-repo {
-          top: 560px;
-          font: 700 70px/1.2 "Ubuntu", sans-serif;
-          color: var(--color-mint, #00e0bd);
+          top: 506px;
+          background: var(--color-yellow, #ffd23f);
         }
         #end-site {
-          top: 668px;
-          font: 700 70px/1.2 "Ubuntu", sans-serif;
+          top: 664px;
+          background: var(--color-ink, #1e1b2e);
+          color: var(--color-cream, #fff6e9);
         }
         #end-note {
-          top: 840px;
-          font: 400 36px/1.2 "Ubuntu", sans-serif;
-          color: #c9d6d1;
+          top: 864px;
+          font: 400 36px/1.2 "Outfit", sans-serif;
+          color: #4d4862;
         }
       </style>
 
@@ -111,9 +144,13 @@
             />
           </div>
           <div id="end-word">SikaDive</div>
+          <div id="end-block-1" class="end-block"></div>
+          <div id="end-block-2" class="end-block"></div>
+          <div id="end-block-3" class="end-block"></div>
+          <div id="end-block-4" class="end-block"></div>
           <div id="end-what" class="end-line">Free and open source for Linux and Windows</div>
-          <div id="end-repo" class="end-line">github.com/AhmedSayedSk/sikadive</div>
-          <div id="end-site" class="end-line">sikasio.com</div>
+          <div id="end-repo" class="end-line end-tile">github.com/AhmedSayedSk/sikadive</div>
+          <div id="end-site" class="end-line end-tile">sikasio.com</div>
           <div id="end-note" class="end-line">Works with OpenAI Skydive (unofficial) · MIT licence</div>
         </div>
       </div>
@@ -122,10 +159,10 @@
         (() => {
           const tl = gsap.timeline({ paused: true });
 
-          // Curtain rise over the Help shot (44.5 s film).
+          // Curtain rise over the Help shot (44.9 s film).
           tl.fromTo("#end-in", { y: 1080 }, { y: 0, duration: 0.5, ease: "power3.inOut" }, 0);
 
-          // The mark lands, then the wordmark wipes in beside it.
+          // The mark lands, then the wordmark wipes in beside it; the blocks pop on.
           tl.fromTo(
             "#end-mark",
             { opacity: 0, scale: 0.6 },
@@ -138,17 +175,34 @@
             { clipPath: "inset(-10% -2% -10% -2%)", duration: 0.5, ease: "expo.out" },
             0.66,
           );
+          tl.fromTo(
+            ".end-block",
+            { opacity: 0, scale: 0.6 },
+            { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(1.8)", stagger: 0.07 },
+            0.8,
+          );
 
           // What it is, then where to get it.
-          const lines = ["#end-what", "#end-repo", "#end-site", "#end-note"];
-          lines.forEach((sel, i) => {
+          tl.fromTo(
+            "#end-what",
+            { opacity: 0, filter: "blur(8px)" },
+            { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power2.out" },
+            1.05,
+          );
+          ["#end-repo", "#end-site"].forEach((sel, i) => {
             tl.fromTo(
               sel,
-              { opacity: 0, filter: "blur(8px)" },
-              { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power2.out" },
-              1.05 + i * 0.22,
+              { opacity: 0, scale: 0.92, transformOrigin: "0% 50%" },
+              { opacity: 1, scale: 1, duration: 0.4, ease: "expo.out" },
+              1.27 + i * 0.2,
             );
           });
+          tl.fromTo(
+            "#end-note",
+            { opacity: 0, filter: "blur(8px)" },
+            { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power2.out" },
+            1.75,
+          );
 
           window.__timelines["end"] = tl;
         })();

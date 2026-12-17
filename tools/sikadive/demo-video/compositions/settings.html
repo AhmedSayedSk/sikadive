@@ -19,13 +19,13 @@
           height: 1080px;
           background: var(--color-wall, #0b1412);
         }
-        /* The Settings capture is 1920 x 1160: the whole window, taller than the frame. */
+        /* The Settings capture is 1920 x 1240: the whole window (427, 150, 1066 x 1014), taller than the frame. */
         #set-cam {
           position: absolute;
           left: 0;
           top: 0;
           width: 1920px;
-          height: 1160px;
+          height: 1240px;
           transform-origin: 0 0;
         }
         #set-plate {
@@ -33,52 +33,45 @@
           left: 0;
           top: 0;
           width: 1920px;
-          height: 1160px;
+          height: 1240px;
           display: block;
         }
+        /* Outline rings: ink, with a yellow line outside it. */
         .set-ring {
           position: absolute;
-          border: 3px solid var(--color-mint, #00e0bd);
-          border-radius: 16px;
+          border: 4px solid var(--color-ink, #1e1b2e);
+          box-shadow: 0 0 0 4px var(--color-yellow, #ffd23f);
           opacity: 0;
         }
-        /* Round the real Appearance card: Text size and Theme. */
+        /* Round the real Appearance card (547-1471 x 288-450): Text size and Theme. */
         #set-ring-look {
-          left: 690px;
-          top: 273px;
-          width: 786px;
-          height: 164px;
+          left: 537px;
+          top: 278px;
+          width: 944px;
+          height: 182px;
+          border-radius: 32px;
         }
-        /* Round the real rows "Draw answers on screen" and "Answers stay on screen". */
+        /* Round the real rows "Draw answers on screen" and "Answers stay on screen" (y 800-932). */
         #set-ring-draw {
-          left: 704px;
-          top: 760px;
-          width: 762px;
-          height: 128px;
+          left: 556px;
+          top: 798px;
+          width: 906px;
+          height: 132px;
+          border-radius: 18px;
         }
-        /* Press feedback on the real Help item of the sidebar. */
-        #set-press {
-          position: absolute;
-          left: 449px;
-          top: 480px;
-          width: 208px;
-          height: 52px;
-          border-radius: 9px;
-          background: var(--color-mint, #00e0bd);
-          opacity: 0;
-        }
-        /* The list dissolves into the wallpaper above the caption, so the caption sits on a clean base. */
-        #set-scrim {
+        /* The list dissolves into the window's own cream above the caption, so the caption sits on a
+           clean base. The ramp is clipped to the window, and the clip travels with the camera. */
+        #set-ramp {
           position: absolute;
           left: 0;
-          top: 765px;
+          top: 770px;
           width: 1920px;
-          height: 315px;
+          height: 310px;
           background: linear-gradient(
             to bottom,
-            rgba(11, 20, 18, 0) 0px,
-            rgba(11, 20, 18, 0.96) 86px,
-            #0b1412 120px
+            rgba(255, 246, 233, 0) 0px,
+            rgba(255, 246, 233, 0.97) 50px,
+            #fff6e9 62px
           );
         }
         #set-cursor {
@@ -104,7 +97,6 @@
               data-duration="5.2"
               data-track-index="0"
             />
-            <div id="set-press"></div>
             <div id="set-ring-look" class="set-ring"></div>
             <div id="set-ring-draw" class="set-ring"></div>
             <svg id="set-cursor" viewBox="0 0 30 44" aria-hidden="true">
@@ -117,19 +109,31 @@
               />
             </svg>
           </div>
-          <div id="set-scrim"></div>
+          <div id="set-ramp"></div>
         </div>
       </div>
 
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true });
-          const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
-          const TOP = pose(1.55, 340.5, 115);
-          const LOWER = pose(1.55, 340.5, 474);
+          const S = 1.5;
+          const OX = 320;
+          const pose = (oy) => ({ scale: S, x: -OX * S, y: -oy * S, transformOrigin: "0 0" });
+          // The ramp's clip for a pose: the window's inner edge (429-1491, bottom 1162) in frame pixels,
+          // as insets of the ramp box (0, 770, 1920 x 310).
+          const clip = (oy) => {
+            const left = (429 - OX) * S;
+            const right = 1920 - (1491 - OX) * S;
+            const bottom = 1080 - (1162 - oy) * S;
+            return "inset(0px " + right + "px " + bottom + "px " + left + "px round 0px 0px 36px 36px)";
+          };
+          const TOP = 115;
+          const LOWER = 450;
 
-          tl.set("#set-cam", TOP, 0);
-          tl.set("#set-cursor", { x: 280, y: 860, transformOrigin: "0 0" }, 0);
+          tl.set("#set-cam", pose(TOP), 0);
+          tl.set("#set-ramp", { clipPath: clip(TOP) }, 0);
+          // Parked left of the framing until it is needed.
+          tl.set("#set-cursor", { x: 250, y: 720, transformOrigin: "0 0" }, 0);
 
           // Whip in from the right as the pill shot whips out to the left.
           tl.fromTo(
@@ -153,11 +157,17 @@
             1.2,
           );
 
-          // Scroll down the real rows: Voice, then Screen and control.
+          // Scroll down the real rows: Voice, then Screen and control. The ramp's clip keeps to the window.
           tl.fromTo(
             "#set-cam",
-            TOP,
-            { ...LOWER, duration: 2.4, ease: "power1.inOut", immediateRender: false },
+            pose(TOP),
+            { ...pose(LOWER), duration: 2.4, ease: "power1.inOut", immediateRender: false },
+            1.3,
+          );
+          tl.fromTo(
+            "#set-ramp",
+            { clipPath: clip(TOP) },
+            { clipPath: clip(LOWER), duration: 2.4, ease: "power1.inOut", immediateRender: false },
             1.3,
           );
 
@@ -169,23 +179,17 @@
             3.8,
           );
 
-          // The cursor goes to Help in the sidebar; its click is the cut to the next shot.
+          // The cursor goes to the Help tile of the rail; its click is the cut to the next shot.
           tl.fromTo(
             "#set-cursor",
-            { x: 280, y: 860 },
-            { x: 548, y: 508, duration: 0.8, ease: "power3.out", immediateRender: false },
+            { x: 250, y: 720 },
+            { x: 490, y: 557, duration: 0.8, ease: "power3.out", immediateRender: false },
             4.05,
           );
           tl.fromTo(
             "#set-cursor",
             { scale: 1 },
             { scale: 0.86, duration: 0.1, ease: "power2.in", immediateRender: false },
-            5.0,
-          );
-          tl.fromTo(
-            "#set-press",
-            { opacity: 0 },
-            { opacity: 0.22, duration: 0.1, ease: "power2.in" },
             5.0,
           );
 

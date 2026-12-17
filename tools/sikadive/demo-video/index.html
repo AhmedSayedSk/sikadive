@@ -3,11 +3,13 @@
   lang="en"
   data-composition-variables='[
     {"id":"color-wall","type":"color","label":"Desktop wallpaper","default":"#0b1412"},
-    {"id":"color-deep","type":"color","label":"Brand ground (deep green)","default":"#04342c"},
-    {"id":"color-teal","type":"color","label":"Outlines (teal)","default":"#067a68"},
-    {"id":"color-mint","type":"color","label":"Accent (mint)","default":"#00e0bd"},
-    {"id":"color-ink","type":"color","label":"Ink","default":"#111113"},
-    {"id":"color-paper","type":"color","label":"Text (paper)","default":"#f7f6f2"}
+    {"id":"color-cream","type":"color","label":"Ground (cream)","default":"#fff6e9"},
+    {"id":"color-ink","type":"color","label":"Text and dark tiles (ink)","default":"#1e1b2e"},
+    {"id":"color-yellow","type":"color","label":"Tile: yellow","default":"#ffd23f"},
+    {"id":"color-coral","type":"color","label":"Tile: coral","default":"#ff7a6b"},
+    {"id":"color-mint","type":"color","label":"Tile: mint","default":"#7ce0b5"},
+    {"id":"color-blue","type":"color","label":"Tile: blue","default":"#8ec1ff"},
+    {"id":"color-violet","type":"color","label":"Tile: violet","default":"#c4adff"}
   ]'
 >
   <head>
@@ -16,28 +18,22 @@
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
     <style>
       @font-face {
-        font-family: "Ubuntu";
-        font-weight: 300;
-        font-style: normal;
-        src: url("assets/fonts/Ubuntu-300.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Ubuntu";
+        font-family: "Outfit";
         font-weight: 400;
         font-style: normal;
-        src: url("assets/fonts/Ubuntu-400.woff2") format("woff2");
+        src: url("assets/fonts/Outfit-Regular.ttf") format("truetype");
       }
       @font-face {
-        font-family: "Ubuntu";
-        font-weight: 500;
+        font-family: "Outfit";
+        font-weight: 600;
         font-style: normal;
-        src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+        src: url("assets/fonts/Outfit-SemiBold.ttf") format("truetype");
       }
       @font-face {
-        font-family: "Ubuntu";
-        font-weight: 700;
+        font-family: "Outfit";
+        font-weight: 800;
         font-style: normal;
-        src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+        src: url("assets/fonts/Outfit-ExtraBold.ttf") format("truetype");
       }
       * {
         margin: 0;
@@ -57,8 +53,8 @@
         width: 1920px;
         height: 1080px;
         overflow: hidden;
-        font-family: "Ubuntu", sans-serif;
-        color: #f7f6f2;
+        font-family: "Outfit", sans-serif;
+        color: #1e1b2e;
       }
       /* The desktop wallpaper: the ground every product shot shares. */
       #bg {
@@ -104,13 +100,13 @@
       id="root"
       data-composition-id="main"
       data-start="0"
-      data-duration="49.4"
+      data-duration="49.8"
       data-width="1920"
       data-height="1080"
     >
       <div id="bg"></div>
 
-      <!-- A  title card on the brand ground; lifts like a curtain -->
+      <!-- A  title card: the yellow hero tile on cream; lifts like a curtain -->
       <div
         id="title"
         data-composition-id="title"
@@ -123,7 +119,7 @@
         data-height="1080"
       ></div>
 
-      <!-- B  open SikaDive, then sign in -->
+      <!-- B  open SikaDive, then sign in (the main button, in the dark tile at the top right) -->
       <div
         id="open"
         data-composition-id="open"
@@ -181,7 +177,7 @@
         data-composition-id="pill"
         data-composition-src="compositions/pill.html"
         data-start="28.4"
-        data-duration="4.5"
+        data-duration="4.9"
         data-track-index="1"
         data-track-kind="graphics"
         data-width="1920"
@@ -193,7 +189,7 @@
         id="settings"
         data-composition-id="settings"
         data-composition-src="compositions/settings.html"
-        data-start="32.7"
+        data-start="33.1"
         data-duration="5.2"
         data-track-index="2"
         data-track-kind="graphics"
@@ -206,7 +202,7 @@
         id="control"
         data-composition-id="control"
         data-composition-src="compositions/control.html"
-        data-start="37.9"
+        data-start="38.3"
         data-duration="7.1"
         data-track-index="1"
         data-track-kind="graphics"
@@ -219,7 +215,7 @@
         id="end"
         data-composition-id="end"
         data-composition-src="compositions/end.html"
-        data-start="44.5"
+        data-start="44.9"
         data-duration="4.9"
         data-track-index="2"
         data-track-kind="graphics"
@@ -233,7 +229,7 @@
         data-composition-id="captions"
         data-composition-src="compositions/captions.html"
         data-start="0"
-        data-duration="49.4"
+        data-duration="49.8"
         data-track-index="3"
         data-track-kind="captions"
         data-width="1920"

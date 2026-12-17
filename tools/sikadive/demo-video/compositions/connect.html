@@ -7,16 +7,16 @@
     <template>
       <style>
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 500;
+          font-family: "Outfit";
+          font-weight: 600;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-500.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-SemiBold.ttf") format("truetype");
         }
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 700;
+          font-family: "Outfit";
+          font-weight: 800;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-700.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-ExtraBold.ttf") format("truetype");
         }
         #root {
           position: absolute;
@@ -31,84 +31,83 @@
         #connect-ground {
           position: absolute;
           inset: 0;
-          background: var(--color-deep, #04342c);
+          background: var(--color-cream, #fff6e9);
         }
         /* Says plainly that this card is a drawing, not a capture. */
         #connect-tag {
           position: absolute;
           left: 192px;
           top: 108px;
-          padding: 12px 24px 14px;
-          border: 2px solid var(--color-teal, #067a68);
-          border-radius: 14px;
-          background: #0b1412;
-          font: 500 34px/1.2 "Ubuntu", sans-serif;
-          color: var(--color-paper, #f7f6f2);
+          padding: 12px 30px 16px;
+          border-radius: 36px;
+          background: var(--color-ink, #1e1b2e);
+          font: 600 34px/1.2 "Outfit", sans-serif;
+          color: var(--color-cream, #fff6e9);
           white-space: nowrap;
         }
         #connect-tag b {
-          font-weight: 700;
-          color: var(--color-mint, #00e0bd);
+          font-weight: 800;
+          color: var(--color-yellow, #ffd23f);
         }
+        /* Two candy tiles, one per choice of the share dialog. */
         .connect-tile {
           position: absolute;
           top: 216px;
           width: 720px;
           height: 540px;
-          border: 3px solid rgba(0, 224, 189, 0.45);
-          border-radius: 28px;
-          background: rgba(0, 224, 189, 0.05);
+          border-radius: 48px;
         }
         #connect-tile-window {
           left: 192px;
+          background: var(--color-blue, #8ec1ff);
         }
         #connect-tile-screen {
           left: 1008px;
+          background: var(--color-violet, #c4adff);
         }
         .connect-pic {
           position: absolute;
           left: 200px;
-          top: 96px;
+          top: 92px;
           width: 320px;
           height: 220px;
           overflow: visible;
         }
         .connect-pic * {
           fill: none;
-          stroke: var(--color-paper, #f7f6f2);
-          stroke-width: 6;
+          stroke: var(--color-ink, #1e1b2e);
+          stroke-width: 7;
           stroke-linecap: round;
           stroke-linejoin: round;
         }
         .connect-pic .connect-dot {
-          fill: var(--color-paper, #f7f6f2);
+          fill: var(--color-ink, #1e1b2e);
           stroke: none;
         }
         .connect-label {
           position: absolute;
           left: 0;
-          top: 372px;
+          top: 366px;
           width: 100%;
           text-align: center;
-          font: 500 56px/1.2 "Ubuntu", sans-serif;
-          color: var(--color-paper, #f7f6f2);
+          font: 800 62px/1.2 "Outfit", sans-serif;
+          color: var(--color-ink, #1e1b2e);
           white-space: nowrap;
         }
-        /* Picked state of the first tile: a full mint outline and a tint. */
+        /* Picked state of the first tile: a full ink outline all the way round. */
         #connect-picked {
           position: absolute;
-          inset: -3px;
-          border: 6px solid var(--color-mint, #00e0bd);
-          border-radius: 28px;
-          background: rgba(0, 224, 189, 0.12);
+          inset: 0;
+          border: 8px solid var(--color-ink, #1e1b2e);
+          border-radius: 48px;
           opacity: 0;
         }
         #connect-check {
           position: absolute;
-          right: 30px;
-          top: 30px;
-          width: 72px;
-          height: 72px;
+          right: 36px;
+          top: 36px;
+          width: 76px;
+          height: 76px;
           opacity: 0;
         }
         #connect-cursor {
@@ -131,7 +130,7 @@
           <div id="connect-tile-window" class="connect-tile">
             <div id="connect-picked"></div>
             <svg class="connect-pic" viewBox="0 0 320 220" aria-hidden="true">
-              <rect class="connect-draw" x="10" y="10" width="300" height="200" rx="18" pathLength="100" />
+              <rect class="connect-draw" x="10" y="10" width="300" height="200" rx="22" pathLength="100" />
               <path d="M10 62 H310" />
               <circle class="connect-dot" cx="42" cy="36" r="8" />
               <circle class="connect-dot" cx="70" cy="36" r="8" />
@@ -141,13 +140,13 @@
               <path d="M46 176 H166" />
             </svg>
             <div class="connect-label">A window</div>
-            <svg id="connect-check" viewBox="0 0 72 72" aria-hidden="true">
-              <circle cx="36" cy="36" r="36" fill="#00e0bd" />
+            <svg id="connect-check" viewBox="0 0 76 76" aria-hidden="true">
+              <circle cx="38" cy="38" r="38" fill="#1e1b2e" />
               <path
-                d="M20 37 L32 49 L53 25"
+                d="M21 39 L33 51 L56 26"
                 fill="none"
-                stroke="#04342c"
-                stroke-width="7"
+                stroke="#7ce0b5"
+                stroke-width="8"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
@@ -156,7 +155,7 @@
 
           <div id="connect-tile-screen" class="connect-tile">
             <svg class="connect-pic" viewBox="0 0 320 220" aria-hidden="true">
-              <rect class="connect-draw" x="10" y="6" width="300" height="176" rx="14" pathLength="100" />
+              <rect class="connect-draw" x="10" y="6" width="300" height="176" rx="18" pathLength="100" />
               <path d="M160 182 V208" />
               <path d="M100 212 H220" />
             </svg>
@@ -179,11 +178,11 @@
         (() => {
           const tl = gsap.timeline({ paused: true });
 
-          // Iris from the click on Sign in (screen 270, 772 in the shot before).
+          // Iris from the click on Sign in (screen 1584, 554 in the shot before).
           tl.fromTo(
             "#connect-in",
-            { clipPath: "circle(0px at 270px 772px)" },
-            { clipPath: "circle(1900px at 270px 772px)", duration: 0.5, ease: "power2.inOut" },
+            { clipPath: "circle(0px at 1584px 554px)" },
+            { clipPath: "circle(1800px at 1584px 554px)", duration: 0.5, ease: "power2.inOut" },
             0,
           );
 
@@ -194,16 +193,16 @@
             0.4,
           );
 
-          // The two choices arrive one after the other; their outlines draw on.
+          // The two choices arrive one after the other; their pictograms draw on.
           tl.fromTo(
             "#connect-tile-window",
-            { opacity: 0, scale: 0.95 },
+            { opacity: 0, scale: 0.92 },
             { opacity: 1, scale: 1, duration: 0.5, ease: "expo.out" },
             0.5,
           );
           tl.fromTo(
             "#connect-tile-screen",
-            { opacity: 0, scale: 0.95 },
+            { opacity: 0, scale: 0.92 },
             { opacity: 1, scale: 1, duration: 0.5, ease: "expo.out" },
             0.66,
           );

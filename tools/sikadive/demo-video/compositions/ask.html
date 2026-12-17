@@ -7,10 +7,10 @@
     <template>
       <style>
         @font-face {
-          font-family: "Ubuntu";
-          font-weight: 300;
+          font-family: "Outfit";
+          font-weight: 400;
           font-style: normal;
-          src: url("assets/fonts/Ubuntu-300.woff2") format("woff2");
+          src: url("assets/fonts/Outfit-Regular.ttf") format("truetype");
         }
         #root {
           position: absolute;
@@ -31,91 +31,91 @@
           height: 1080px;
           transform-origin: 0 0;
         }
+        /* The SikaDive window, cropped from the Ask capture, at its captured place (427, 150, 1066 x 692),
+           on the wallpaper alone: the editor behind it is left out of this shot. */
+        #ask-win {
+          position: absolute;
+          left: 427px;
+          top: 150px;
+          width: 1066px;
+          height: 692px;
+          border-radius: 34px;
+          overflow: hidden;
+        }
         #ask-plate {
           position: absolute;
           left: 0;
           top: 0;
-          width: 1920px;
-          height: 1080px;
+          width: 1066px;
+          height: 692px;
           display: block;
         }
+        /* Outline rings: ink, with a yellow line outside it so they show on the dark tile too. */
         .ask-ring {
           position: absolute;
-          border: 3px solid var(--color-mint, #00e0bd);
+          border: 3px solid var(--color-ink, #1e1b2e);
+          box-shadow: 0 0 0 3px var(--color-yellow, #ffd23f);
           opacity: 0;
         }
-        /* Round the real microphone button. */
+        /* Round the real microphone button (1394-1448 x 335-388). */
         #ask-ring-mic {
-          left: 1318px;
-          top: 160px;
-          width: 56px;
-          height: 55px;
-          border-radius: 13px;
+          left: 1385px;
+          top: 326px;
+          width: 72px;
+          height: 72px;
+          border-radius: 24px;
         }
-        /* Round the real prompt field. */
-        #ask-ring-prompt {
-          left: 689px;
-          top: 512px;
-          width: 680px;
-          height: 56px;
-          border-radius: 14px;
+        /* Round the real bottom bar: the question box, its chips and Send (547-1471 x 714-780). */
+        #ask-ring-bar {
+          left: 539px;
+          top: 706px;
+          width: 941px;
+          height: 83px;
+          border-radius: 42px;
         }
-        /* Covers the placeholder inside the field with the field's own fill. */
+        /* Covers the placeholder inside the question box with the box's own white. */
         #ask-patch {
           position: absolute;
-          left: 702px;
-          top: 524px;
-          width: 650px;
-          height: 32px;
-          background: #0d0f0f;
+          left: 572px;
+          top: 735px;
+          width: 146px;
+          height: 26px;
+          background: #ffffff;
           opacity: 0;
         }
         /* The typed question, in the UI's own face, size and colour. */
         #ask-typed {
           position: absolute;
-          left: 709px;
-          top: 526px;
-          font: 300 17.5px/24px "Ubuntu", sans-serif;
-          color: #f7f6f2;
+          left: 580px;
+          top: 735.8px;
+          font: 400 16.5px/24px "Outfit", sans-serif;
+          color: #1e1b2e;
           white-space: pre;
         }
         #ask-typed span {
           opacity: 0;
-        }
-        /* The window dissolves into the wallpaper below the prompt, so the caption sits on a clean base. */
-        #ask-scrim {
-          position: absolute;
-          left: 0;
-          top: 765px;
-          width: 1920px;
-          height: 315px;
-          background: linear-gradient(
-            to bottom,
-            rgba(11, 20, 18, 0) 0px,
-            rgba(11, 20, 18, 0.96) 86px,
-            #0b1412 120px
-          );
         }
       </style>
 
       <div id="root" data-composition-id="ask" data-width="1920" data-height="1080">
         <div id="ask-in">
           <div id="ask-cam" data-layout-allow-overflow>
-            <img
-              id="ask-plate"
-              class="clip"
-              src="assets/bar-ask.png"
-              alt=""
-              data-start="0"
-              data-duration="5.3"
-              data-track-index="0"
-            />
+            <div id="ask-win">
+              <img
+                id="ask-plate"
+                class="clip"
+                src="assets/win-ask.png"
+                alt=""
+                data-start="0"
+                data-duration="5.3"
+                data-track-index="0"
+              />
+            </div>
             <div id="ask-patch"></div>
             <div id="ask-typed" data-layout-ignore>Explain this error</div>
             <div id="ask-ring-mic" class="ask-ring"></div>
-            <div id="ask-ring-prompt" class="ask-ring"></div>
+            <div id="ask-ring-bar" class="ask-ring"></div>
           </div>
-          <div id="ask-scrim"></div>
         </div>
       </div>
 
@@ -124,13 +124,14 @@
           const tl = gsap.timeline({ paused: true });
           const pose = (s, ox, oy) => ({ scale: s, x: -ox * s, y: -oy * s, transformOrigin: "0 0" });
 
-          // One held framing: the whole window, 1.7x, so the UI acts and the camera rests.
-          tl.set("#ask-cam", pose(1.7, 395, 125), 0);
+          // One held framing, 1.7x: the main button and the microphone at the top, the question
+          // bar just above the caption. The UI acts and the camera rests.
+          tl.set("#ask-cam", pose(1.7, 395.5, 300), 0);
 
           // Aperture: grows out of the "A window" tile of the share card (192, 216, 720 x 540).
           tl.fromTo(
             "#ask-in",
-            { clipPath: "inset(216px 1008px 324px 192px round 28px)" },
+            { clipPath: "inset(216px 1008px 324px 192px round 48px)" },
             { clipPath: "inset(0px 0px 0px 0px round 0px)", duration: 0.6, ease: "power3.inOut" },
             0,
           );
@@ -149,9 +150,9 @@
             2.45,
           );
 
-          // Or type: ring on the prompt field, then the question appears letter by letter.
+          // Or type: ring on the bottom bar, then the question appears letter by letter.
           tl.fromTo(
-            "#ask-ring-prompt",
+            "#ask-ring-bar",
             { opacity: 0, scale: 1.04 },
             { opacity: 1, scale: 1, duration: 0.35, ease: "expo.out" },
             2.7,

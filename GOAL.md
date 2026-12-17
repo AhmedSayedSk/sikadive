@@ -35,9 +35,9 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
 3. **No conversation view** — replies show only as ink or in the raw Log; nothing to scroll back to.
 4. **No quota display** — the app already reads `wham/usage` (plan, % used) in `--doctor` but the bar never shows it.
 5. **No live "what is shared / is control allowed" status** in the bar.
-6. **Arabic is likely broken in the bar** — eframe is built with `default_fonts` only (no Arabic
-   glyphs) and egui does no bidi/shaping. To confirm on the first build. (`cosmic-text` is already a
-   dependency for ink, so ink labels may shape correctly.)
+6. **Arabic is drawn but not shaped in the bar** — `src/fonts.rs` already loads a system Arabic face
+   (e.g. Noto Sans Arabic) as a fallback, so glyphs appear, but egui does no joining or bidi: words show
+   as separate letters in left-to-right order. (`cosmic-text` shapes the ink labels correctly.)
 7. **`src/bar.rs` is one 10,070-line file** — every UI change is risky; split by panel.
 
 ### Expected issues / risks
@@ -69,19 +69,26 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
 - [x] Logo concepts and UI options canvas
 
 ### Phase 1 — Build pipeline
-- [x] Docker build environment: `tools/sikadive/build.sh` (image `personal-sikadive-build`, volumes `personal-sikadive-cargo` / `-target`, memguard 8 GB)
-- [ ] Build the AppImage from the fork; run fmt, clippy and tests
-- [ ] The sandbox launcher runs the fork's build instead of upstream's AppImage
+- [x] Docker build environment: `tools/sikadive/build.sh` (image `personal-sikadive-build`, volumes `personal-sikadive-cargo` / `-target`, 8 GB cap)
+- [x] Fork builds green: fmt, clippy `-D warnings`, 474 tests, release binaries in `dist/` (2026-12-17)
+- [x] The sandbox launcher runs the fork's build instead of upstream's AppImage
+- [ ] Package the fork as an AppImage (`packaging/build-appimage.sh`) with SikaDive icons
 
 ### Phase 2 — SikaDive brand
-- [ ] Chosen logo → `src/brand/` (mark + wordmark light/dark, 16–512 px icons)
-- [ ] Window title, About, desktop entry, README header: "SikaDive — forked from Freefall"
-- [ ] Credit + MIT licence kept intact
+- [x] Logo 1 → `src/brand/` (mark 128 px, wordmark light/dark); icons 64–512 px in `branding/sikadive/`
+- [x] Window title, tray, sign-in text, README header and desktop entry say SikaDive; "forked from Freefall" credit
+- [x] Credit + MIT licence kept intact
+- [ ] `packaging/` icons, desktop file and AppStream metadata for the SikaDive name
 
 ### Phase 3 — Bigger, clearer UI
-- [ ] UI scale setting (default 1.25×) and a type scale (body 15, controls 15–17, input 18)
-- [ ] The chosen layout (A/B/C/D)
-- [ ] Basic / Advanced settings split; quota meter; live share/control status
+- [x] UI size setting: 100 / 115 / 130 / 150 %, default 130 % (`ui_scale` in config.toml)
+- [x] Layout B: status chip, conversation bubbles, larger prompt row, Codex usage meter
+- [ ] Collapsed pill restyle to match B; Basic / Advanced settings split; show shared window + control state
+
+### SEO / GEO
+- [x] GitHub description + 20 topics; README "What is SikaDive?" + FAQ; `llms.txt`; `CITATION.cff`
+- [ ] Upload `docs/images/sikadive-social-preview.png` in GitHub Settings → Social preview (web only)
+- [ ] A GitHub Pages site (landing + demo) once the first SikaDive release ships
 
 ### Phase 4 — Safety and privacy
 - [ ] Mic off by default; "always hide" app list; one-key pause

@@ -19,8 +19,11 @@ use crate::{
 pub const CONFIG_TOML_NAME: &str = "config.toml";
 pub const LEGACY_JSON_NAME: &str = "session.json";
 pub const REASONING_EFFORTS: &[&str] = &["none", "xlow", "low", "medium", "high"];
-pub const DEFAULT_REASONING_EFFORT: &str = "low";
-pub const DEFAULT_FPS: f64 = 10.0;
+// SikaDive: Freefall's "low" loses the thread of a spoken task after a few sentences.
+pub const DEFAULT_REASONING_EFFORT: &str = "medium";
+// SikaDive: the model remembers a fixed number of pictures, not minutes. At Freefall's 10 a
+// second a spoken task was forgotten in about half a minute.
+pub const DEFAULT_FPS: f64 = 3.0;
 pub const DEFAULT_MIC: bool = true;
 /// SikaDive: the control bar draws at 130% by default so text stays readable on large screens.
 pub const DEFAULT_UI_SCALE: u16 = 130;

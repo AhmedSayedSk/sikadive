@@ -480,6 +480,28 @@ pub struct Session<'a> {
     answers: Mutex<Answers>,
 }
 
+/// SikaDive: an unchanged screen is still sent this often, so a lost picture is soon replaced.
+const STILL_REFRESH: Duration = Duration::from_secs(5);
+
+/// SikaDive: tells whether two captures show the same picture.
+fn frame_digest(frame: &VideoFrame) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    match frame {
+        VideoFrame::Jpeg(bytes) => bytes.hash(&mut hasher),
+        VideoFrame::Raw {
+            width,
+            height,
+            data,
+            ..
+        } => {
+            (width, height).hash(&mut hasher);
+            data.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
 pub fn pair<'a>(
     opts: &'a Options,
     trace: &'a Trace,
@@ -722,6 +744,7 @@ impl Session<'_> {
             Transport::Chrome => FrameEncoding::Jpeg,
         };
         let mut failures = 0;
+        let mut unchanged: Option<((u64, u64, u64), Instant)> = None;
         loop {
             let start = Instant::now();
             let target = capture.wait_target().await?;
@@ -752,10 +775,28 @@ impl Session<'_> {
             if capture.banner_revision() != revision {
                 continue;
             }
+            // SikaDive: the model's memory is counted in pictures. Every frame it receives
+            // pushes an older part of the conversation out, so a screen that has not changed is
+            // not sent again: what the model already has is still what is there.
+            let picture = (epoch, revision, frame_digest(&frame));
+            // A planner reviews the screen on its own clock, so it keeps the steady stream.
+            if self.planner.is_none()
+                && unchanged
+                    .is_some_and(|(seen, at)| seen == picture && at.elapsed() < STILL_REFRESH)
+            {
+                self.freshness.record_delivery(epoch);
+                tokio::select! {
+                    changed = capture.display_changed() => changed?,
+                    changed = banner.changed() => changed?,
+                    _ = sleep(period.saturating_sub(start.elapsed())) => {}
+                }
+                continue;
+            }
             let permit = self.outgoing.reserve().await.context("Peer closed")?;
             if !self.freshness.is_current(epoch) || capture.banner_revision() != revision {
                 continue;
             }
+            unchanged = Some((picture, Instant::now()));
             let (completed, delivered) = oneshot::channel();
             let sample = self.planner.as_ref().and_then(|p| p.sample(&frame));
             permit.send(Packet::Frame(
@@ -791,6 +832,8 @@ impl Session<'_> {
                 "voice_activity" => {
                     self.touch();
                     self.heard_request();
+                    // SikaDive: when you spoke, next to what the model did, in a recording.
+                    self.trace.record("voice", &json!({"speaking":true}));
                 }
                 "stats" => stats(self.trace, &packet),
                 "mic_level" => {

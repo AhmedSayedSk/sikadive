@@ -129,20 +129,23 @@ Open the printed loopback address in Chrome or Chromium.
 A small app with a sidebar. You can drag it from any empty space. It reopens the way you left it — as
 the full window or as the compact pill — and the first run opens the full window.
 
-<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: the rail on the left with the five sections, the usage card and the Sign in button; on the right the status badge, microphone, shrink and close buttons, three questions to try, the question box and the option chips.">
+<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: a dark rail of colour tiles for the five sections; a yellow tile with the status badge, microphone, shrink and close buttons and the next step; a dark tile with usage and the Sign in button; three colour tiles with questions to try; and the question box with Send.">
 
-- **On the left (the rail):** the logo, the five sections, the usage card, and one main button pinned
-  at the bottom — **Sign in**, **Connect** or **Stop**, whichever is the next step (**Cancel** while it
+- **On the left (the rail):** the logo and one colour tile per section, with its name underneath.
+- **At the top of Ask:** a big tile that tells you the next step — yellow when ready, blue while
+  connecting, mint while live — with the status badge (**Ready**, **Connecting…** or **Live**), the
+  microphone button, shrink-to-pill and close. Beside it, the dark tile with your usage and the one
+  main button: **Sign in**, **Connect** or **Stop**, whichever is the next step (**Cancel** while it
   is connecting).
-- **At the top of every section:** its title with one line of guidance, and on the right the status
-  badge (**Ready**, **Connecting…** or **Live**), the microphone button, shrink-to-pill and close.
+- **At the top of the other sections:** the title with one line of guidance, and the same status
+  badge and buttons on the right.
 - A confirmation request or the sign-in panel shows in whichever section you are in.
 
 | Section | What is in it |
 |---|---|
-| **Ask** | The conversation: your questions and the answers as chat bubbles. While it is empty it tells you the next step and offers three questions to try ("What am I looking at?", "Explain this error", "Show me where to click"). Below it: the question box and **Send**, the option chips **Draw on screen**, **Share audio** and **Wake word**, **Clear drawings**, and two panes — **Instructions** (notes and rules for this session only) and **Planner**. |
+| **Ask** | Kept to what a first-time user needs. Three colour tiles offer questions to try ("What am I looking at?", "Explain this error", "Show me where to click"); once you have asked something they give way to the conversation, as chat bubbles. Below: the question box and **Send**, and — only while a session is drawing — **Clear drawings** and the hide/show eye. |
 | **Activity** | The session log: everything that happened in this session. |
-| **Settings** | Everyday options in plain language, then **Advanced settings** — see [Settings](#settings). |
+| **Settings** | Everyday options in plain language, then **Advanced settings** — see [Settings](#settings). Advanced opens with **This session**: the option chips **Draw on screen**, **Share audio** and **Wake word**, and two panes — **Instructions** (notes and rules for this session only) and **Planner**. |
 | **Account** | Your ChatGPT sign-in and saved accounts. |
 | **Help** | Staying in control (Esc twice stops everything), what is shared, letting the AI click and type, internet use, **Test drawings**, **Run checks**, and links to this guide and the issue tracker. |
 
@@ -193,6 +196,23 @@ Choose how this works in **Settings → Screen and control → Answers stay on s
 The SikaDive window uses Until next unless you choose otherwise. The other command-line modes
 (`--interactive`, `--ui`) keep answers, as Freefall does, unless `answers` is set in `config.toml`.
 
+### How long the AI remembers inside one session
+
+The service's memory is counted in pictures of your screen, not in minutes or sentences: every
+picture it receives pushes an older part of the conversation out. In scripted tests at Freefall's 10
+pictures a second, a fact was forgotten after about 40 seconds; at 1 a second it was still there after
+two minutes. SikaDive therefore:
+
+- does not send a screen that has not changed (one refresh every 5 seconds instead), so talking over a
+  still screen costs almost no memory;
+- sends at most **3 pictures a second** while the screen changes (Settings → Advanced → General →
+  **Screen updates**, or `fps` in `config.toml`). Lower gives a longer memory; higher lets the AI
+  follow fast movement more closely;
+- tells the AI that the session is one conversation, and uses the "medium" thinking effort by default.
+
+A screen that never stops moving (a playing video, a long run of clicks) still uses the memory up, so
+on a long task repeat the goal when you correct it. Planner sessions keep the steady stream.
+
 ### What a new connection remembers
 
 The service keeps a conversation only for as long as one connection lasts. After **Stop**, a dropped
@@ -207,7 +227,7 @@ and what was on screen, so keep it private.
 
 ### The usage card
 
-The card in the rail, just above the main button, shows two things:
+The dark tile at the top right of Ask, above the main button, shows two things:
 
 - **Codex** — the share of your ChatGPT plan's Codex quota that is used, with a bar.
 - **Internet** — the total data of the current or last session, with "Sending X Mbps" while a session
@@ -290,8 +310,8 @@ written back.
 ```toml
 ui_scale = 130            # SikaDive: 100, 115, 130 or 150
 bar_theme = "dark"
-reasoning_effort = "low"
-fps = 10.0
+reasoning_effort = "medium"
+fps = 3.0
 mic = true
 overlay = true
 answers = "next_answer"   # SikaDive: "next_answer" (default), "auto" or "keep"
@@ -378,7 +398,7 @@ nothing. It opens the window in a known state with these switches, which also he
 |---|---|---|
 | `SIKADIVE_BAR_EXPANDED` | `1` · `0` | Open as the full window (`1`) or the compact pill (`0`), whatever was remembered. |
 | `SIKADIVE_BAR_SECTION` | `ask` · `activity` · `settings` · `account` · `help` | Open on this section. |
-| `SIKADIVE_BAR_PANE` | `advanced` · `audio` · `wake` · `actions` · `checks` · `instructions` · `planner` | Also open one part: **Advanced settings** (`advanced`, or one of its tabs — use with the `settings` section), or the **Instructions** or **Planner** pane under **Ask**. |
+| `SIKADIVE_BAR_PANE` | `advanced` · `audio` · `wake` · `actions` · `checks` · `instructions` · `planner` | Also open one part: **Advanced settings** (`advanced`, or one of its tabs — use with the `settings` section), or the **Instructions** or **Planner** pane under **Advanced settings → This session**. |
 
 ```sh
 SIKADIVE_BAR_EXPANDED=1 SIKADIVE_BAR_SECTION=settings SIKADIVE_BAR_PANE=advanced sikadive

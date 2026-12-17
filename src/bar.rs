@@ -61,7 +61,7 @@ pub const BAR_STATE_FILE_NAME: &str = "bar-state.json";
 const BAR_WIDTH_COLLAPSED: f32 = 480.0;
 const BAR_WIDTH_COMPACT: f32 = 340.0;
 const BAR_HEIGHT_INITIAL: f32 = 48.0;
-const PANEL_RADIUS: u8 = 14;
+const PANEL_RADIUS: u8 = 26;
 const LOG_HEIGHT: f32 = 132.0;
 const CONTEXT_HEIGHT: f32 = 112.0;
 const SETTINGS_HEIGHT: f32 = 300.0;
@@ -3495,10 +3495,15 @@ fn should_emit_bar_input(
     true
 }
 
+/// SikaDive: how far a press must travel before it moves the window instead of clicking.
+const WINDOW_DRAG_DISTANCE: f32 = 12.0;
+
 struct BarApp {
     state: BarState,
     palette: Palette,
     wordmark_light: egui::TextureHandle,
+    // Kept for the earlier layout; Candy blocks shows the wordmark on a light tile only.
+    #[allow(dead_code)]
     wordmark_dark: egui::TextureHandle,
     mark: egui::TextureHandle,
     actions: mpsc::UnboundedSender<BarAction>,
@@ -3515,6 +3520,8 @@ struct BarApp {
     last_confirm_id: Option<String>,
     copied_until: Option<(&'static str, Instant)>,
     last_bar_input: Option<Instant>,
+    /// SikaDive: the window manager has been asked to move the window for this press.
+    window_moving: bool,
     /// SikaDive: the usage meter's account check has been requested for this sign-in.
     usage_requested: bool,
     /// SikaDive: connection state seen last frame, to refresh usage when a session ends.
@@ -3576,11 +3583,11 @@ impl BarApp {
         let launch_pane = std::env::var("SIKADIVE_BAR_PANE").unwrap_or_default();
         match launch_pane.as_str() {
             "instructions" => {
-                state.show_section(NavSection::Ask);
+                state.show_section(NavSection::Settings);
                 state.pane = Some(BarPane::Context);
             }
             "planner" => {
-                state.show_section(NavSection::Ask);
+                state.show_section(NavSection::Settings);
                 state.pane = Some(BarPane::Planner);
             }
             "audio" => state.settings.tab = SettingsTab::Audio,
@@ -3591,7 +3598,7 @@ impl BarApp {
         }
         let advanced_settings_open = matches!(
             launch_pane.as_str(),
-            "advanced" | "audio" | "wake" | "actions" | "checks"
+            "advanced" | "audio" | "wake" | "actions" | "checks" | "instructions" | "planner"
         );
         #[cfg(target_os = "linux")]
         if state.compositor == Compositor::X11 {
@@ -3629,6 +3636,7 @@ impl BarApp {
             last_confirm_id: None,
             copied_until: None,
             last_bar_input: None,
+            window_moving: false,
             usage_requested: false,
             last_connection: ConnectionState::Disconnected,
             advanced_settings_open,
@@ -3658,6 +3666,7 @@ impl BarApp {
         }
     }
 
+    #[allow(dead_code)]
     fn active_wordmark(&self) -> &egui::TextureHandle {
         if self.palette.dark {
             &self.wordmark_dark
@@ -3921,6 +3930,10 @@ impl BarApp {
                     SettingsTab::General | SettingsTab::Account
                 )
             {
+                self.advanced_settings_open = true;
+            }
+            // Session instructions and the planner open under Settings › Advanced.
+            if matches!(pane, BarPane::Context | BarPane::Planner) {
                 self.advanced_settings_open = true;
             }
         }
@@ -4397,24 +4410,18 @@ impl BarApp {
     /// SikaDive (Option H): the Ask section — conversation, prompt, quick toggles, and the
     /// Context and Planner panes. The header, rail and other sections live in `sidebar.rs`.
     fn ask_section_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
+        // SikaDive "Candy blocks": Ask is the conversation and the box to type in. What a
+        // session shares, its instructions and the planner are under Settings › Advanced.
+        let _ = ctx;
         self.conversation_ui(ui);
         self.composer_ui(ui);
-
-        #[cfg(target_os = "linux")]
-        if self.state.compositor == Compositor::X11 {
-            self.display_row(ui);
-        }
-        if self.state.pane != Some(BarPane::Planner) {
-            self.planner_controls(ui);
-        }
-        self.session_options_ui(ui);
-        kit::divider(ui, &self.palette);
-        self.ask_footer_ui(ui, ctx, now);
-
-        match self.state.pane {
-            Some(BarPane::Context) => self.context_ui(ui, ctx),
-            Some(BarPane::Planner) => self.planner_pane_ui(ui, ctx, now),
-            Some(BarPane::Log | BarPane::Settings) | None => {}
+        self.ask_footer_ui(ui, now);
+        if self.state.overlay && self.overlay_extension_missing() {
+            kit::notice(
+                ui,
+                &self.palette,
+                "Drawings cannot appear yet: the GNOME overlay add-on is not active. Run “sikadive --install-gnome-extension” once, then sign out and back in.",
+            );
         }
     }
 
@@ -5007,7 +5014,7 @@ impl BarApp {
             p,
             first(),
             "Screen updates",
-            "Pictures of your screen sent each second. Fewer uses less internet.",
+            "Pictures sent each second while the screen changes. Fewer gives a longer memory.",
             |ui| {
                 let fps = kit::slider(
                     ui,
@@ -6074,6 +6081,20 @@ impl BarApp {
     }
 }
 
+/// SikaDive "Candy blocks": the solid tile colours. Text on a tile is always `INK`.
+mod candy {
+    use eframe::egui::Color32;
+
+    pub const INK: Color32 = Color32::from_rgb(30, 27, 46);
+    pub const INK_RAISED: Color32 = Color32::from_rgb(46, 42, 69);
+    pub const CREAM: Color32 = Color32::from_rgb(255, 246, 233);
+    pub const CORAL: Color32 = Color32::from_rgb(255, 122, 107);
+    pub const MINT: Color32 = Color32::from_rgb(124, 224, 181);
+    pub const BLUE: Color32 = Color32::from_rgb(142, 193, 255);
+    pub const VIOLET: Color32 = Color32::from_rgb(196, 173, 255);
+    pub const YELLOW: Color32 = Color32::from_rgb(255, 210, 63);
+}
+
 #[derive(Clone, Copy)]
 struct Palette {
     dark: bool,
@@ -6099,8 +6120,9 @@ struct Palette {
 }
 
 impl Palette {
-    // SikaDive / Sikasio palette: ink #111113, paper #f7f6f2, deep green #04342c,
-    // teal #067a68, mint #00e0bd.
+    // The earlier Sikasio palette (ink #111113, paper #f7f6f2, deep green #04342c, teal
+    // #067a68, mint #00e0bd). Kept, not used: Candy blocks replaced it on 2026-12-17.
+    #[allow(dead_code)]
     const LIGHT: Self = Self {
         dark: false,
         panel: Color32::from_rgb(247, 246, 242),
@@ -6125,6 +6147,7 @@ impl Palette {
         log_bg: Color32::from_rgb(241, 239, 233),
     };
 
+    #[allow(dead_code)]
     const DARK: Self = Self {
         dark: true,
         panel: Color32::from_rgb(18, 20, 20),
@@ -6149,10 +6172,58 @@ impl Palette {
         log_bg: Color32::from_rgb(13, 16, 15),
     };
 
+    // SikaDive "Candy blocks" (design option B): a cream ground, ink text and solid colour
+    // tiles. The tile colours themselves are in `candy` and are the same in both themes.
+    const CANDY_LIGHT: Self = Self {
+        dark: false,
+        panel: candy::CREAM,
+        surface: Color32::WHITE,
+        input: Color32::WHITE,
+        border: Color32::from_rgb(226, 214, 196),
+        text: candy::INK,
+        muted: Color32::from_rgb(84, 79, 104),
+        faint: Color32::from_rgb(122, 116, 140),
+        primary: candy::INK,
+        on_primary: candy::CREAM,
+        accent: Color32::from_rgb(84, 56, 190),
+        accent_bg: Color32::from_rgb(233, 224, 255),
+        ok: Color32::from_rgb(13, 112, 78),
+        ok_bg: Color32::from_rgb(206, 244, 226),
+        amber: Color32::from_rgb(160, 84, 0),
+        warn_bg: Color32::from_rgb(255, 236, 178),
+        red: Color32::from_rgb(210, 48, 48),
+        red_text: Color32::from_rgb(176, 30, 30),
+        err_bg: Color32::from_rgb(255, 222, 216),
+        log_bg: Color32::from_rgb(255, 251, 244),
+    };
+
+    const CANDY_DARK: Self = Self {
+        dark: true,
+        panel: candy::INK,
+        surface: candy::INK_RAISED,
+        input: Color32::from_rgb(21, 19, 33),
+        border: Color32::from_rgb(70, 64, 100),
+        text: candy::CREAM,
+        muted: Color32::from_rgb(201, 196, 224),
+        faint: Color32::from_rgb(150, 144, 176),
+        primary: candy::MINT,
+        on_primary: candy::INK,
+        accent: candy::VIOLET,
+        accent_bg: Color32::from_rgb(58, 49, 98),
+        ok: candy::MINT,
+        ok_bg: Color32::from_rgb(28, 66, 56),
+        amber: candy::YELLOW,
+        warn_bg: Color32::from_rgb(74, 58, 18),
+        red: Color32::from_rgb(214, 58, 58),
+        red_text: Color32::from_rgb(255, 150, 140),
+        err_bg: Color32::from_rgb(80, 30, 34),
+        log_bg: Color32::from_rgb(37, 33, 56),
+    };
+
     fn for_theme(theme: BarTheme) -> Self {
         match theme {
-            BarTheme::Light => Self::LIGHT,
-            BarTheme::Dark => Self::DARK,
+            BarTheme::Light => Self::CANDY_LIGHT,
+            BarTheme::Dark => Self::CANDY_DARK,
         }
     }
 
@@ -7025,8 +7096,23 @@ impl eframe::App for BarApp {
                     ui.scope_id().with("window_drag"),
                     Sense::drag(),
                 );
-                if backdrop.drag_started_by(egui::PointerButton::Primary) {
+                // The move starts only once the pointer has really travelled. Handing a
+                // press to the window manager at once costs the click that was meant for a
+                // control: on Wayland the release never comes back to the window.
+                let travelled = ctx.input(|i| {
+                    i.pointer
+                        .press_origin()
+                        .zip(i.pointer.latest_pos())
+                        .map_or(0.0, |(from, to)| from.distance(to))
+                });
+                if backdrop.dragged_by(egui::PointerButton::Primary)
+                    && travelled >= WINDOW_DRAG_DISTANCE
+                    && !std::mem::replace(&mut self.window_moving, true)
+                {
                     ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+                if !ctx.input(|i| i.pointer.primary_down()) {
+                    self.window_moving = false;
                 }
                 // The panel's own min_rect already spans the window, so measure a
                 // nested scope or the bar could never shrink.
@@ -7635,7 +7721,7 @@ mod tests {
         assert!(!state.mic);
 
         // Edit settings across tabs and save (Light is the non-default theme in SikaDive).
-        state.settings.bar_theme = BarTheme::Light;
+        state.settings.bar_theme = BarTheme::Dark;
         state.settings.reasoning_effort = "medium".into();
         state.settings.fps = 15.0;
         state.settings.timeout_text = "120".into();
@@ -7666,7 +7752,7 @@ mod tests {
         // Apply live to bar state and verify both live state and persisted TOML.
         let action = state.apply_saved_config(&saved);
         assert!(matches!(action, BarAction::ApplyConfig(_)));
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
         assert_eq!(state.base_opts.reasoning_effort(), "medium");
         assert!((state.base_opts.fps() - 15.0).abs() < 1e-6);
         assert!(state.mic);
@@ -7684,7 +7770,7 @@ mod tests {
             config_path.to_str().unwrap(),
         ]);
         reloaded_opts.load_session_config()?;
-        assert_eq!(reloaded_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(reloaded_opts.bar_theme(), BarTheme::Dark);
         assert_eq!(reloaded_opts.portal_input(), PortalInputMode::Dbus);
         assert_eq!(reloaded_opts.reasoning_effort(), "medium");
         assert!((reloaded_opts.fps() - 15.0).abs() < 1e-6);
@@ -7712,7 +7798,7 @@ mod tests {
             .expect("reload should succeed");
         assert_eq!(state.settings.status, SaveStatus::Clean);
         assert_eq!(state.settings.timeout_text, "120");
-        assert_eq!(reloaded.bar_theme, Some(BarTheme::Light));
+        assert_eq!(reloaded.bar_theme, Some(BarTheme::Dark));
         Ok(())
     }
 
@@ -7966,7 +8052,7 @@ mod tests {
         let mut state = BarState::new(opts);
 
         // Settings editor starts from persistent defaults, never one-shot CLI flags.
-        assert_eq!(state.settings.bar_theme, BarTheme::Dark);
+        assert_eq!(state.settings.bar_theme, BarTheme::Light);
         assert_eq!(state.settings.context, "");
         assert!(state.settings.mic);
         assert!(state.settings.overlay);
@@ -7979,13 +8065,13 @@ mod tests {
         assert_eq!(state.base_opts.portal_input(), PortalInputMode::Eis);
 
         // Toggle Light (the non-default theme) and autosave to isolated XDG config.toml.
-        state.settings.bar_theme = BarTheme::Light;
+        state.settings.bar_theme = BarTheme::Dark;
         let saved = state.settings.save_now().expect("light theme should save");
         let config_path = dir.path().join("freefall").join("config.toml");
         assert_eq!(state.settings.path.as_deref(), Some(config_path.as_path()));
 
         let raw = std::fs::read_to_string(&config_path)?;
-        assert!(raw.contains("bar_theme = \"light\""));
+        assert!(raw.contains("bar_theme = \"dark\""));
         assert!(!raw.contains("ONESHOT"));
         assert!(!raw.contains("context"));
         assert!(!raw.contains("mic"));
@@ -7995,14 +8081,14 @@ mod tests {
         assert_eq!(
             ConfigFile::load_from_path(&config_path)?,
             ConfigFile {
-                bar_theme: Some(BarTheme::Light),
+                bar_theme: Some(BarTheme::Dark),
                 ..Default::default()
             }
         );
 
         // Apply saved config: non-overridden Light theme applies live, while CLI flags stay active.
         state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
         assert!(!state.base_opts.mic());
         assert!(!state.mic);
         assert!(!state.base_opts.overlay());
@@ -8026,7 +8112,7 @@ mod tests {
         // Next session without CLI flags gets only the saved theme, not any CLI override.
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
-        assert_eq!(next.bar_theme(), BarTheme::Light);
+        assert_eq!(next.bar_theme(), BarTheme::Dark);
         assert_eq!(next.context(), None);
         assert_eq!(next.mic(), crate::options::default_mic_available());
         assert!(next.overlay());
@@ -8065,14 +8151,14 @@ mod tests {
 
         // Unrelated autosave (toggling Light) must preserve wake_word = true on disk
         // without starting the listener under --no-wake-word.
-        state.settings.bar_theme = BarTheme::Light;
+        state.settings.bar_theme = BarTheme::Dark;
         let saved = state.settings.save_now().expect("autosave should succeed");
         let action = state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
         assert!(!state.base_opts.wake_word_enabled());
         assert!(!state.wake_word);
         let raw = std::fs::read_to_string(&config_path)?;
-        assert!(raw.contains("bar_theme = \"light\""));
+        assert!(raw.contains("bar_theme = \"dark\""));
         assert!(raw.contains("wake_word = true"));
         action_tx.send(action).unwrap();
 
@@ -8111,7 +8197,7 @@ mod tests {
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
         assert!(next.wake_word_enabled());
-        assert_eq!(next.bar_theme(), BarTheme::Light);
+        assert_eq!(next.bar_theme(), BarTheme::Dark);
         Ok(())
     }
 
@@ -8149,7 +8235,7 @@ mod tests {
             "linux",
             "--bar",
             "--bar-theme",
-            "dark",
+            "light",
             "--context",
             "PRIVATE CLI CONTEXT",
             "--hyprland-bindings",
@@ -8201,8 +8287,8 @@ mod tests {
         assert_eq!(state.settings.actions.len(), 1);
 
         // Edit theme, reasoning effort, and add a custom action -> saves to config.toml.
-        state.settings.bar_theme = BarTheme::Light;
-        state.settings.reasoning_effort = "medium".into();
+        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.reasoning_effort = "xlow".into();
         state.settings.action_name = "date".into();
         state.settings.action_description = "Show date".into();
         state.settings.action_argv = "date -u".into();
@@ -8221,8 +8307,8 @@ mod tests {
         assert!(!raw.contains("speak_labels ="));
 
         let on_disk = ConfigFile::load_from_path(&toml_path)?;
-        assert_eq!(on_disk.bar_theme, Some(BarTheme::Light));
-        assert_eq!(on_disk.reasoning_effort.as_deref(), Some("medium"));
+        assert_eq!(on_disk.bar_theme, Some(BarTheme::Dark));
+        assert_eq!(on_disk.reasoning_effort.as_deref(), Some("xlow"));
         assert_eq!(on_disk.context.as_deref(), Some("Keep permanent context"));
         assert_eq!(on_disk.hyprland_bindings, Some(false));
         assert_eq!(on_disk.portal_input, Some(PortalInputMode::Dbus));
@@ -8233,7 +8319,7 @@ mod tests {
 
         // Live session preserves all CLI overrides while picking up new @ff actions.
         state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert_eq!(state.base_opts.context(), Some("PRIVATE CLI CONTEXT"));
         assert!(state.base_opts.share_hyprland_bindings());
         assert_eq!(state.base_opts.portal_input(), PortalInputMode::Eis);
@@ -8256,7 +8342,7 @@ mod tests {
             .reload_from_path(state.base_opts.resolve_reload_path())
             .expect("reload should find config.toml");
         state.apply_saved_config(&reloaded);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert_eq!(state.base_opts.context(), Some("PRIVATE CLI CONTEXT"));
         assert_eq!(
             state.settings.loaded_from.as_deref(),
@@ -8266,8 +8352,8 @@ mod tests {
         // Next session without CLI flags loads config.toml (shadowing legacy session.json).
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
-        assert_eq!(next.bar_theme(), BarTheme::Light);
-        assert_eq!(next.reasoning_effort(), "medium");
+        assert_eq!(next.bar_theme(), BarTheme::Dark);
+        assert_eq!(next.reasoning_effort(), "xlow");
         assert_eq!(next.context(), Some("Keep permanent context"));
         assert!(!next.share_hyprland_bindings());
         assert_eq!(next.portal_input(), PortalInputMode::Dbus);
@@ -8380,10 +8466,10 @@ mod tests {
         state.toggle_wake_word(true);
 
         // An unrelated Settings edit (Dark theme) applies live without clobbering bar toggles.
-        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.bar_theme = BarTheme::Light;
         let saved = state.settings.save_now().expect("save theme");
         state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert!(!state.mic);
         assert!(!state.overlay);
         assert!(!state.hyprland_bindings);
@@ -8501,7 +8587,7 @@ mod tests {
 
         // Explicit bar Overlay toggle still works for the current session and survives autosave.
         state.overlay = true;
-        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.bar_theme = BarTheme::Light;
         let saved = state.settings.save_now().expect("save dark");
         state.apply_saved_config(&saved);
         assert!(state.overlay);
@@ -8609,7 +8695,7 @@ mod tests {
         );
 
         // Unrelated Settings autosave must never write transient session context to config.toml.
-        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.bar_theme = BarTheme::Light;
         let saved = state.settings.save_now().expect("save theme");
         state.apply_saved_config(&saved);
         let raw = std::fs::read_to_string(&config_path)?;

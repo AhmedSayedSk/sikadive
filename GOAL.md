@@ -109,7 +109,24 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
 - [ ] Default wake phrases are still "hey freefall" / "stop freefall" (they can be changed in
       Settings → Advanced settings → Wake word)
 
+### Long memory — the headline feature (2026-12-17)
+- [x] Found why the AI forgets a spoken task after a few sentences: the service's memory is counted
+      in pictures of the screen. Scripted sessions (a code word, a wait, then the question): forgotten
+      after ~40 s at 10 pictures a second, remembered after 2 min at 1 a second
+- [x] An unchanged screen is not sent again, one refresh every 5 s (`frame_digest`, `STILL_REFRESH` in
+      `src/session.rs`); planner sessions keep the steady stream
+- [x] Default `fps` 10 → 3 and default thinking effort low → medium (`src/config.rs`)
+- [x] The model is told the session is one conversation (`CONTINUITY` in `src/protocol.rs`)
+- [x] A recording (`--trace`) now holds the instructions sent and every moment you spoke
+- [ ] The app's own task memory, handed back to the model on a screen that never stops moving
+      (needs local speech-to-text; a first typed reminder was not picked up by the service)
+
 ### Phase 3 — Bigger, clearer UI
+- [x] "Candy blocks" design (option B of the 2026-12-17 canvas): cream ground, colour tiles, a dark
+      rail with one tile per section; Ask reduced to the next step, Connect and the question box;
+      session options, instructions and the planner moved to Settings › Advanced › This session
+- [x] A press moves the window only after 12 points of travel, so a click on a control is never
+      taken as a window move
 - [x] UI size setting: 100 / 115 / 130 / 150 %, default 130 % (`ui_scale` in config.toml)
 - [x] Layout B: status chip, conversation bubbles, larger prompt row, Codex usage meter
 - [x] Option H sidebar: `src/bar/sidebar.rs` — rail, section header, plain-language settings

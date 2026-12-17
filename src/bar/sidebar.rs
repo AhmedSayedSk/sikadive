@@ -1,22 +1,31 @@
-//! SikaDive (Option H): the expanded bar as a small sidebar app. A left rail lists the
-//! sections — Ask, Activity, Settings, Account and Help — above the usage card and Connect,
-//! and the chosen section fills the right. Every part is built from the UI kit (`kit.rs`).
+//! SikaDive "Candy blocks" (design option B): the expanded bar as a small app. A dark rail
+//! of colour tiles lists the sections — Ask, Activity, Settings, Account and Help — and the
+//! chosen section fills the right. Ask is three things: what to do, Connect, and the box to
+//! type in; everything else about a session lives in Settings › Advanced.
 use super::*;
 
 /// Width of the left rail, in UI points.
-const RAIL_WIDTH: f32 = 160.0;
+const RAIL_WIDTH: f32 = 68.0;
 /// Gap between the rail and the section, in UI points.
-const RAIL_GAP: f32 = 30.0;
-const NAV_ROW_HEIGHT: f32 = 40.0;
-/// The panel's inner margin in the expanded bar; the rail background reaches the panel edge.
-const PANEL_MARGIN: Vec2 = Vec2::new(16.0, 12.0);
-/// The full-width Connect / Stop / Sign in button at the foot of the rail.
-const RAIL_BUTTON: ButtonSpec = ButtonSpec {
-    min_width: RAIL_WIDTH,
+const RAIL_GAP: f32 = 24.0;
+/// One rail entry: a colour tile with the section's name under it.
+const NAV_TILE: Vec2 = Vec2::new(52.0, 46.0);
+const NAV_ROW_HEIGHT: f32 = 66.0;
+/// Corner of the big tiles (rail, hero, session, suggestions).
+const TILE_RADIUS: u8 = 22;
+/// Width of the dark session tile (usage and Connect) beside the hero.
+const SESSION_TILE_WIDTH: f32 = 220.0;
+/// Height of the hero and session tiles, without their inner margin.
+const HERO_HEIGHT: f32 = 132.0;
+const TILE_MARGIN: i8 = 16;
+/// The full-width Connect / Stop / Sign in button of the session tile.
+const SESSION_BUTTON: ButtonSpec = ButtonSpec {
+    min_width: SESSION_TILE_WIDTH - 2.0 * TILE_MARGIN as f32,
     ..kit::CTA
 };
-/// Height of the conversation before it stretches to end level with the rail.
-const CONVERSATION_MIN_HEIGHT: f32 = 132.0;
+/// Height of the conversation (or the suggestion tiles) before it stretches to end level
+/// with the rail.
+const CONVERSATION_MIN_HEIGHT: f32 = 104.0;
 /// Questions offered while the conversation is empty; a click puts one in the prompt.
 const SUGGESTIONS: [&str; 3] = [
     "What am I looking at?",
@@ -74,10 +83,22 @@ impl NavSection {
             .find(|section| section.label().eq_ignore_ascii_case(name.trim()))
     }
 
+    /// The colour of this section's tile in the rail.
+    fn color(self) -> Color32 {
+        match self {
+            Self::Ask => candy::CORAL,
+            Self::Activity => candy::MINT,
+            Self::Settings => candy::BLUE,
+            Self::Account => candy::VIOLET,
+            Self::Help => candy::YELLOW,
+        }
+    }
+
     /// The section that shows a pane opened from elsewhere (a badge, the planner, a shortcut).
+    /// Session instructions and the planner are advanced: they open under Settings.
     pub fn for_pane(pane: BarPane, tab: SettingsTab) -> Self {
         match pane {
-            BarPane::Context | BarPane::Planner => Self::Ask,
+            BarPane::Context | BarPane::Planner => Self::Settings,
             BarPane::Log => Self::Activity,
             BarPane::Settings if tab == SettingsTab::Account => Self::Account,
             BarPane::Settings => Self::Settings,
@@ -206,15 +227,16 @@ impl BarState {
     pub(super) fn show_section(&mut self, section: NavSection) {
         self.nav = section;
         self.pane = match section {
-            NavSection::Ask => self
-                .pane
-                .filter(|pane| matches!(pane, BarPane::Context | BarPane::Planner)),
+            NavSection::Ask => None,
             NavSection::Activity => Some(BarPane::Log),
             NavSection::Settings => {
                 if self.settings.tab == SettingsTab::Account {
                     self.settings.tab = SettingsTab::General;
                 }
-                Some(BarPane::Settings)
+                // Session instructions or the planner stay open under Advanced.
+                self.pane
+                    .filter(|pane| matches!(pane, BarPane::Context | BarPane::Planner))
+                    .or(Some(BarPane::Settings))
             }
             NavSection::Account => {
                 self.settings.tab = SettingsTab::Account;
@@ -225,12 +247,17 @@ impl BarState {
     }
 }
 
+/// The rail and the session tile are dark in both themes.
 fn rail_fill(p: &Palette) -> Color32 {
-    if p.dark {
-        mix(p.panel, p.input, 0.7)
-    } else {
-        mix(p.panel, p.surface, 0.7)
-    }
+    if p.dark { p.input } else { candy::INK }
+}
+
+/// One solid colour tile with ink content: the hero and the suggestions.
+fn tile_frame(fill: Color32) -> Frame {
+    Frame::new()
+        .fill(fill)
+        .corner_radius(CornerRadius::same(TILE_RADIUS))
+        .inner_margin(Margin::same(TILE_MARGIN))
 }
 
 /// Small line icons drawn as shapes, so they never depend on an emoji font being installed.
@@ -300,40 +327,47 @@ fn nav_item(
 ) -> egui::Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(RAIL_WIDTH, NAV_ROW_HEIGHT), Sense::click());
-    let fill = if selected {
-        p.accent_bg
-    } else if response.hovered() {
-        mix(rail_fill(p), p.surface, 0.9)
-    } else {
-        Color32::TRANSPARENT
-    };
-    let text_color = if selected { p.accent } else { p.text };
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(kit::CONTROL_RADIUS), fill);
-    paint_nav_icon(
-        painter,
-        section,
-        Pos2::new(rect.left() + 20.0, rect.center().y),
-        text_color,
+    let tile = egui::Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + NAV_TILE.y / 2.0),
+        NAV_TILE,
     );
+    // The chosen section is a full colour tile; the others show their colour in the icon.
+    let color = section.color();
+    let raised = mix(rail_fill(p), candy::CREAM, 0.1);
+    let (fill, icon) = if selected {
+        (color, candy::INK)
+    } else if response.hovered() {
+        (mix(raised, color, 0.18), color)
+    } else {
+        (raised, color)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(tile, CornerRadius::same(16), fill);
+    paint_nav_icon(painter, section, tile.center(), icon);
     painter.text(
-        Pos2::new(rect.left() + 40.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
+        Pos2::new(rect.center().x, tile.bottom() + 3.0),
+        egui::Align2::CENTER_TOP,
         section.label(),
-        FontId::proportional(15.0),
-        text_color,
+        FontId::proportional(11.0),
+        if selected {
+            candy::CREAM
+        } else {
+            mix(candy::CREAM, rail_fill(p), 0.3)
+        },
     );
     if let Some((text, color)) = badge {
+        let at = Pos2::new(tile.right() - 3.0, tile.top() + 3.0);
         if text.is_empty() {
-            painter.circle_filled(Pos2::new(rect.right() - 14.0, rect.center().y), 4.0, color);
+            painter.circle_filled(at, 5.0, color);
+            painter.circle_stroke(at, 5.0, Stroke::new(2.0, rail_fill(p)));
         } else {
-            painter.text(
-                Pos2::new(rect.right() - 12.0, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                text,
-                FontId::proportional(kit::CAPTION),
-                color,
+            let galley = painter.layout_no_wrap(text, FontId::proportional(10.0), candy::INK);
+            let pill = egui::Rect::from_center_size(
+                at - Vec2::new(galley.size().x / 2.0 - 2.0, 0.0),
+                Vec2::new(galley.size().x + 8.0, 14.0),
             );
+            painter.rect_filled(pill, CornerRadius::same(7), candy::CREAM);
+            painter.galley(pill.center() - galley.size() / 2.0, galley, candy::INK);
         }
     }
     response.widget_info(|| {
@@ -356,7 +390,12 @@ impl BarApp {
             let section = ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = Vec2::new(kit::GAP, 10.0);
-                self.section_header_ui(ui, ctx);
+                // Ask opens with its hero tile, which carries the title and the controls.
+                if self.state.nav == NavSection::Ask {
+                    self.ask_hero_ui(ui, ctx);
+                } else {
+                    self.section_header_ui(ui, ctx);
+                }
                 // Whatever needs an answer shows in every section, not only in Ask.
                 if self.state.pending_confirm.is_some() {
                     self.confirm_banner_ui(ui);
@@ -392,28 +431,12 @@ impl BarApp {
             ctx.request_repaint();
         }
 
-        // The rail background runs to the panel's left, top and bottom edges (inside its border).
+        // The rail is one dark rounded block, as tall as the window's content.
         rail_rect.max.y = row.response.rect.max.y;
-        let bg = egui::Rect::from_min_max(
-            rail_rect.min - PANEL_MARGIN + Vec2::splat(1.0),
-            Pos2::new(
-                rail_rect.max.x + RAIL_GAP / 2.0,
-                rail_rect.max.y + PANEL_MARGIN.y - 1.0,
-            ),
-        );
-        let corner = PANEL_RADIUS.saturating_sub(1);
+        let bg = rail_rect.expand2(Vec2::new(8.0, 2.0));
         ui.painter().set(
             rail_bg,
-            egui::Shape::rect_filled(
-                bg,
-                CornerRadius {
-                    nw: corner,
-                    sw: corner,
-                    ne: 0,
-                    se: 0,
-                },
-                rail_fill(&p),
-            ),
+            egui::Shape::rect_filled(bg, CornerRadius::same(TILE_RADIUS), rail_fill(&p)),
         );
     }
 
@@ -430,25 +453,25 @@ impl BarApp {
     fn rail_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette;
         let top = ui.cursor().top();
-        ui.spacing_mut().item_spacing.y = 6.0;
-        ui.add_space(2.0);
-        let wordmark = ui.add(
-            egui::Image::new(self.active_wordmark())
-                .max_height(34.0)
-                .max_width(RAIL_WIDTH)
-                .alt_text("SikaDive")
-                .sense(Sense::drag()),
-        );
-        if wordmark.drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
-        ui.add_space(14.0);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.add_space(12.0);
+        ui.vertical_centered(|ui| {
+            ui.add(
+                egui::Image::new(&self.mark)
+                    .fit_to_exact_size(Vec2::splat(36.0))
+                    .alt_text("SikaDive"),
+            )
+            .on_hover_text("SikaDive — hold and drag an empty part of the window to move it");
+        });
+        ui.add_space(12.0);
         for section in NavSection::ALL {
             let badge = match section {
                 NavSection::Activity if !self.state.logs.is_empty() => {
                     Some((self.state.logs.len().to_string(), p.muted))
                 }
-                NavSection::Account if self.state.needs_sign_in() => Some((String::new(), p.amber)),
+                NavSection::Account if self.state.needs_sign_in() => {
+                    Some((String::new(), candy::YELLOW))
+                }
                 _ => None,
             };
             if nav_item(ui, &p, section, self.state.nav == section, badge)
@@ -459,42 +482,89 @@ impl BarApp {
             }
         }
 
-        // Foot of the rail: the usage card and the one main action, pinned to the bottom.
+        // The rail holds the sections only; it grows to end level with the section.
         let used = ui.cursor().top() - top;
-        self.rail_natural_height = used + 16.0 + self.rail_foot_height;
-        ui.add_space((self.section_height - used - self.rail_foot_height).max(16.0));
-        let foot_top = ui.cursor().top();
-        self.usage_card_ui(ui);
-        let session = primary_session_button(ui, &p, &self.state, RAIL_BUTTON);
-        if session.clicked()
-            && self.state.connection == ConnectionState::Disconnected
-            && !self.state.needs_sign_in()
-            && !self.state.sign_in.is_in_progress()
-        {
-            // Connecting from another section lands on the conversation.
-            self.open_section(ctx, NavSection::Ask);
-        }
-        self.on_session_button(&session);
-        let foot = session.rect.bottom() - foot_top;
-        if (foot - self.rail_foot_height).abs() > 0.5 {
-            self.rail_foot_height = foot;
-            ctx.request_repaint();
-        }
+        self.rail_natural_height = used + 8.0;
+        self.rail_foot_height = 0.0;
+        ui.add_space((self.section_height - used).max(8.0));
+    }
+
+    /// Ask, top row: the hero tile (what to do now, the status and the window controls)
+    /// beside the dark session tile (usage and Connect).
+    fn ask_hero_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let p = self.palette;
+        let (title, body) = self.conversation_empty_text();
+        let fill = match self.state.connection {
+            ConnectionState::Connected => candy::MINT,
+            ConnectionState::Connecting | ConnectionState::Demo => candy::BLUE,
+            ConnectionState::Disconnected => candy::YELLOW,
+        };
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let hero_width = ui.available_width() - SESSION_TILE_WIDTH - 12.0;
+            tile_frame(fill).show(ui, |ui| {
+                // The row above lays things side by side; inside a tile they stack.
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(hero_width - 2.0 * TILE_MARGIN as f32);
+                    ui.set_min_height(HERO_HEIGHT);
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(kit::CONTROL_HEIGHT);
+                        let (label, filled) = match self.state.connection {
+                            ConnectionState::Connected => ("Live", true),
+                            ConnectionState::Connecting => ("Connecting…", false),
+                            ConnectionState::Demo => ("Preview", true),
+                            ConnectionState::Disconnected => ("Ready", false),
+                        };
+                        ui.add(
+                            egui::Image::new(&self.wordmark_light)
+                                .max_height(24.0)
+                                .alt_text("SikaDive"),
+                        );
+                        kit::status_badge(ui, label, Tint::solid(candy::INK, candy::CREAM), filled)
+                            .on_hover_text(format!("{} session", self.mode_badge()));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.window_controls(ui, ctx, false);
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title).size(26.0).strong().color(candy::INK),
+                        )
+                        .wrap(),
+                    );
+                    ui.add(
+                        egui::Label::new(RichText::new(body).size(kit::BODY).color(candy::INK))
+                            .wrap(),
+                    );
+                });
+            });
+
+            // The session tile is dark in both themes, so it uses the dark palette.
+            let dark = Palette::CANDY_DARK;
+            let tile = tile_frame(rail_fill(&p)).show(ui, |ui| {
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(SESSION_TILE_WIDTH - 2.0 * TILE_MARGIN as f32);
+                    ui.set_min_height(HERO_HEIGHT);
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    self.usage_rows_ui(ui, &dark);
+                    ui.add_space(10.0);
+                    let session = primary_session_button(ui, &dark, &self.state, SESSION_BUTTON);
+                    self.on_session_button(&session);
+                });
+            });
+            tile.response.on_hover_text(self.usage_hint());
+        });
     }
 
     /// What this account and this session have used: Codex quota and internet data.
-    fn usage_card_ui(&self, ui: &mut egui::Ui) {
-        let p = self.palette;
+    fn usage_rows_ui(&self, ui: &mut egui::Ui, p: &Palette) {
+        let p = *p;
         let account = self.state.diagnostics.report.as_ref().map(|r| &r.account);
         let network = self.state.network;
-        let card = Frame::new()
-            .fill(p.surface)
-            .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 6.0;
-
+        {
+            {
                 match account.and_then(|a| a.used_percent) {
                     Some(used) => {
                         let limit = account.and_then(|a| a.limit_reached) == Some(true);
@@ -528,11 +598,18 @@ impl BarApp {
                     "Nothing sent yet".to_owned()
                 };
                 ui.label(RichText::new(note).size(kit::CAPTION).color(p.faint));
-            });
+            }
+        }
+    }
+
+    /// The fine print of the usage rows, shown when the pointer rests on the session tile.
+    fn usage_hint(&self) -> String {
+        let account = self.state.diagnostics.report.as_ref().map(|r| &r.account);
+        let network = self.state.network;
         let plan = account
             .and_then(|a| a.plan_type.as_deref())
             .unwrap_or("ChatGPT");
-        card.response.on_hover_text(format!(
+        format!(
             "Codex: quota used on your {plan} plan.\n\
              Internet: sent {} · received {}{}\n\
              SikaDive sends nothing until you connect.",
@@ -547,7 +624,7 @@ impl BarApp {
             } else {
                 String::new()
             },
-        ));
+        )
     }
 
     /// Section title with the session controls on the right, and one line of guidance below.
@@ -664,40 +741,61 @@ impl BarApp {
         let turns = conversation_turns(&self.state.logs);
         let min_height = CONVERSATION_MIN_HEIGHT + self.section_fill;
         let bubble_width = (ui.available_width() * 0.78).max(120.0);
-        let (empty_title, empty_body) = self.conversation_empty_text();
-        let mut suggestion = None;
-        kit::well(ui, &p, min_height, |ui| {
-            if turns.is_empty() {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(
-                    RichText::new(empty_title)
-                        .size(kit::BODY + 1.0)
-                        .strong()
-                        .color(p.text),
-                );
-                ui.add(
-                    egui::Label::new(RichText::new(empty_body).size(kit::LABEL).color(p.muted))
-                        .wrap(),
-                );
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new("Try asking")
-                        .size(kit::CAPTION)
-                        .color(p.faint),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(kit::GAP);
-                    for text in SUGGESTIONS {
-                        if kit::tool_button(ui, &p, text, true)
-                            .on_hover_text("Put this question in the box below")
-                            .clicked()
-                        {
-                            suggestion = Some(text);
-                        }
+        // Nothing said yet: three questions to try, one colour tile each.
+        if turns.is_empty() {
+            const GAP: f32 = 12.0;
+            const COLORS: [Color32; 3] = [candy::CORAL, candy::BLUE, candy::VIOLET];
+            let width = ((ui.available_width() - 2.0 * GAP) / 3.0).floor();
+            let mut suggestion = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                for (text, color) in SUGGESTIONS.into_iter().zip(COLORS) {
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(width, min_height), Sense::click());
+                    let fill = if response.hovered() {
+                        mix(color, candy::INK, 0.08)
+                    } else {
+                        color
+                    };
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, CornerRadius::same(TILE_RADIUS), fill);
+                    let inner = rect.shrink(TILE_MARGIN as f32);
+                    painter.text(
+                        inner.left_top(),
+                        egui::Align2::LEFT_TOP,
+                        "TRY ASKING",
+                        FontId::proportional(10.5),
+                        candy::INK,
+                    );
+                    let question = painter.layout(
+                        text.to_owned(),
+                        FontId::proportional(17.0),
+                        candy::INK,
+                        inner.width(),
+                    );
+                    painter.galley(
+                        Pos2::new(inner.left(), inner.bottom() - question.size().y),
+                        question,
+                        candy::INK,
+                    );
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Put this question in the box below")
+                        .clicked()
+                    {
+                        suggestion = Some(text);
                     }
-                });
-                return;
+                }
+            });
+            if let Some(text) = suggestion {
+                self.state.prompt_draft = text.to_owned();
+                self.focus_prompt = true;
             }
+            return;
+        }
+        kit::well(ui, &p, min_height, |ui| {
             ScrollArea::vertical()
                 .id_salt("sikadive_conversation")
                 .max_height(CONVERSATION_MAX_HEIGHT.max(min_height))
@@ -712,7 +810,7 @@ impl BarApp {
                         };
                         ui.with_layout(layout, |ui| {
                             Frame::new()
-                                .fill(if *mine { p.surface } else { p.accent_bg })
+                                .fill(if *mine { p.warn_bg } else { p.accent_bg })
                                 .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
                                 .inner_margin(Margin::symmetric(12, 8))
                                 .show(ui, |ui| {
@@ -731,33 +829,29 @@ impl BarApp {
                     }
                 });
         });
-        if let Some(text) = suggestion {
-            self.state.prompt_draft = text.to_owned();
-            self.focus_prompt = true;
-        }
     }
 
     fn conversation_empty_text(&self) -> (&'static str, &'static str) {
         match self.state.connection {
             ConnectionState::Connected => (
                 "Listening — ask away",
-                "Speak, or type your question below. Answers are spoken and drawn on your screen.",
+                "Speak or type. The answer is drawn on your screen.",
             ),
             ConnectionState::Connecting => (
                 "Connecting…",
-                "Choose the window or screen to share in your desktop's dialog.",
+                "Choose what to share in the dialog that opened.",
             ),
             ConnectionState::Demo => (
                 "Test drawing on your screen",
-                "This is what an answer looks like. You can click straight through it.",
+                "This is what an answer looks like.",
             ),
             ConnectionState::Disconnected if self.state.needs_sign_in() => (
                 "Sign in to get started",
-                "SikaDive uses your own ChatGPT account. Press Sign in on the left.",
+                "SikaDive uses your own ChatGPT account.",
             ),
             ConnectionState::Disconnected => (
                 "Ask about anything on your screen",
-                "Press Connect and choose a window to share. Answers are spoken and drawn right on your screen.",
+                "Press Connect, share a window, then speak or type.",
             ),
         }
     }
@@ -770,6 +864,29 @@ impl BarApp {
                 ui.spacing_mut().item_spacing.x = kit::GAP;
                 let can_send = !self.state.prompt_draft.trim().is_empty();
                 let send = kit::primary_button(ui, &p, "Send", can_send);
+                // While a session draws on the screen: erase or hide its drawings.
+                if self.state.is_active() && self.state.overlay {
+                    if kit::tool_button(ui, &p, "Clear drawings", true)
+                        .on_hover_text("Erase everything SikaDive has drawn on your screen")
+                        .clicked()
+                    {
+                        self.dispatch(BarAction::ClearOverlay);
+                    }
+                    if let Some(visible) = self.state.live_overlay {
+                        let (tint, hint) = if visible {
+                            (p.off_tint(), "Hide the drawings without erasing them")
+                        } else {
+                            (p.warning_tint(), "Show the hidden drawings")
+                        };
+                        let eye = button(ui, "", tint, Lead::Eye { visible }, true, kit::ICON)
+                            .on_hover_text(hint);
+                        if eye.clicked()
+                            && let Some(action) = self.state.toggle_overlay_visibility()
+                        {
+                            self.dispatch(action);
+                        }
+                    }
+                }
                 let hint = if self.state.is_active() {
                     "Type a question…"
                 } else {
@@ -879,50 +996,11 @@ impl BarApp {
                 });
             }
 
-            // Drawing tools sit at the right edge when they fit on this line.
-            const CLEAR: &str = "Clear drawings";
-            let live_overlay = self.state.live_overlay;
-            let mut tools_width = kit::button_width(ui, CLEAR, kit::CONTROL);
-            if live_overlay.is_some() {
-                tools_width += kit::CONTROL_HEIGHT + kit::GAP;
-            }
-            let spare = ui.available_size_before_wrap().x - tools_width - 1.0;
-            if spare > 0.0 {
-                ui.add_space(spare);
-            }
-            if let Some(visible) = live_overlay {
-                let (tint, hint) = if visible {
-                    (p.off_tint(), "Hide the drawings without erasing them")
-                } else {
-                    (p.warning_tint(), "Show the hidden drawings")
-                };
-                let eye = button(ui, "", tint, Lead::Eye { visible }, true, kit::ICON)
-                    .on_hover_text(hint);
-                if eye.clicked()
-                    && let Some(action) = self.state.toggle_overlay_visibility()
-                {
-                    self.dispatch(action);
-                }
-            }
-            if kit::tool_button(ui, &p, CLEAR, true)
-                .on_hover_text("Erase everything SikaDive has drawn on your screen")
-                .clicked()
-            {
-                self.dispatch(BarAction::ClearOverlay);
-            }
         });
-
-        if self.state.overlay && self.overlay_extension_missing() {
-            kit::notice(
-                ui,
-                &p,
-                "Drawings cannot appear yet: the GNOME overlay add-on is not active. Run “sikadive --install-gnome-extension” once, then sign out and back in.",
-            );
-        }
     }
 
     /// GNOME draws the overlay through a Shell extension; the last check found it inactive.
-    fn overlay_extension_missing(&self) -> bool {
+    pub(super) fn overlay_extension_missing(&self) -> bool {
         self.state
             .diagnostics
             .report
@@ -931,9 +1009,42 @@ impl BarApp {
             .is_some_and(|check| !matches!(check.severity, ProbeSeverity::Ok))
     }
 
-    /// Below the options: the two panes that open under Ask, the status line, and — only
-    /// while a session runs — how to stop it.
-    pub(super) fn ask_footer_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
+    /// Settings › Advanced, first block: everything about a session that a new user does
+    /// not need on the Ask page — what it shares, its instructions and the planner.
+    pub(super) fn session_advanced_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        now: Instant,
+    ) {
+        let p = self.palette;
+        kit::group_label(ui, &p, "This session");
+        kit::card(ui, &p, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(
+                RichText::new("What the next session shares and does.")
+                    .size(kit::CAPTION)
+                    .color(p.muted),
+            );
+            #[cfg(target_os = "linux")]
+            if self.state.compositor == Compositor::X11 {
+                self.display_row(ui);
+            }
+            self.session_options_ui(ui);
+            if self.state.pane != Some(BarPane::Planner) {
+                self.planner_controls(ui);
+            }
+            self.session_panes_row_ui(ui, ctx);
+        });
+        match self.state.pane {
+            Some(BarPane::Context) => self.context_ui(ui, ctx),
+            Some(BarPane::Planner) => self.planner_pane_ui(ui, ctx, now),
+            Some(BarPane::Log | BarPane::Settings) | None => {}
+        }
+    }
+
+    /// The two panes that open under "This session": instructions and the planner.
+    fn session_panes_row_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = kit::GAP;
@@ -970,7 +1081,14 @@ impl BarApp {
             {
                 self.toggle_pane(ctx, BarPane::Planner);
             }
+        });
+    }
 
+    /// Below the composer: the status line and — only while a session runs — how to stop it.
+    pub(super) fn ask_footer_ui(&mut self, ui: &mut egui::Ui, now: Instant) {
+        let p = self.palette;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = kit::GAP;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.state.is_active() {
                     let stop_hint = if self.state.wake_word {
@@ -1026,7 +1144,7 @@ impl BarApp {
                 &p,
                 false,
                 "Theme",
-                "Dark matches the Sikasio look; Light suits bright rooms.",
+                "Light is the cream look with colour tiles; Dark is its night version.",
                 |ui| {
                     save |= kit::choice(
                         ui,
@@ -1121,7 +1239,7 @@ impl BarApp {
         ui.horizontal(|ui| {
             if kit::disclosure(ui, &p, "Advanced settings", open, false, false)
                 .on_hover_text(
-                    "Reasoning, frame rate, devices, wake tuning, local actions, planner and checks",
+                    "Session options and instructions, reasoning, frame rate, devices, wake tuning, local actions, planner and checks",
                 )
                 .clicked()
             {
@@ -1129,7 +1247,7 @@ impl BarApp {
             }
             if !open {
                 ui.label(
-                    RichText::new("Reasoning, devices, actions, planner, checks")
+                    RichText::new("Session options, instructions, devices, planner, checks")
                         .size(kit::CAPTION)
                         .color(p.faint),
                 );
@@ -1143,6 +1261,7 @@ impl BarApp {
             if self.state.settings.tab == SettingsTab::Account {
                 self.state.settings.tab = SettingsTab::General;
             }
+            self.session_advanced_ui(ui, ctx, now);
             self.settings_ui(ui, ctx, now);
         }
     }
@@ -1272,11 +1391,11 @@ mod tests {
         let general = SettingsTab::General;
         assert_eq!(
             NavSection::for_pane(BarPane::Context, general),
-            NavSection::Ask
+            NavSection::Settings
         );
         assert_eq!(
             NavSection::for_pane(BarPane::Planner, general),
-            NavSection::Ask
+            NavSection::Settings
         );
         assert_eq!(
             NavSection::for_pane(BarPane::Log, general),
@@ -1307,9 +1426,12 @@ mod tests {
         assert_eq!(state.settings.tab, SettingsTab::General);
         state.show_section(NavSection::Activity);
         assert_eq!(state.pane, Some(BarPane::Log));
+        // The planner and session instructions stay open under Settings, not under Ask.
         state.pane = Some(BarPane::Planner);
-        state.show_section(NavSection::Ask);
+        state.show_section(NavSection::Settings);
         assert_eq!(state.pane, Some(BarPane::Planner));
+        state.show_section(NavSection::Ask);
+        assert_eq!(state.pane, None);
         state.show_section(NavSection::Help);
         assert_eq!((state.nav, state.pane), (NavSection::Help, None));
         assert_eq!(

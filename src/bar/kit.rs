@@ -15,8 +15,9 @@ use super::*;
 /// Space between neighbouring controls, in UI points.
 pub(super) const GAP: f32 = 8.0;
 pub(super) const CONTROL_HEIGHT: f32 = 32.0;
-pub(super) const CONTROL_RADIUS: u8 = 8;
-pub(super) const CARD_RADIUS: u8 = 12;
+// SikaDive "Candy blocks": controls are pills, cards are soft blocks.
+pub(super) const CONTROL_RADIUS: u8 = 16;
+pub(super) const CARD_RADIUS: u8 = 18;
 
 pub(super) const TITLE: f32 = 22.0;
 pub(super) const BODY: f32 = 14.0;
@@ -49,6 +50,7 @@ pub(super) const CTA: ButtonSpec = ButtonSpec {
 };
 
 /// Width a `button` with this label and spec takes.
+#[allow(dead_code)]
 pub(super) fn button_width(ui: &egui::Ui, label: &str, spec: ButtonSpec) -> f32 {
     let text = ui
         .painter()

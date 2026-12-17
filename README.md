@@ -9,7 +9,7 @@
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-04342c.svg)](docs/USAGE.md#supported-environments)
 [![Rust](https://img.shields.io/badge/built%20with-Rust-111113.svg)](Cargo.toml)
 
-**[Features](#features)** · **[How it works](#how-it-works)** · **[Screenshots](#screenshots)** · **[Get started](#get-started)** · **[Privacy](#privacy-and-safety)** · **[FAQ](#faq)** · **[Full guide](docs/USAGE.md)** · **[Contact](#maintainer)**
+**[Long memory](#long-memory-the-ai-keeps-hold-of-your-task)** · **[Features](#features)** · **[How it works](#how-it-works)** · **[Screenshots](#screenshots)** · **[Get started](#get-started)** · **[Privacy](#privacy-and-safety)** · **[FAQ](#faq)** · **[Full guide](docs/USAGE.md)** · **[Contact](#maintainer)**
 
 </div>
 
@@ -18,7 +18,9 @@
 **SikaDive is a free, open-source desktop app that lets an AI see the window you choose and answer right on
 top of it.** Ask by voice or text. SikaDive streams that window to OpenAI Skydive and draws the answer —
 arrows, boxes, underlines and notes — over the app you are using. The drawings are click-through, so you
-keep working underneath them, and when you allow it the AI can click, scroll and type for you.
+keep working underneath them, and when you allow it the AI can click, scroll and type for you. And it
+**keeps hold of your task through a long conversation**, where other clients make the AI forget after a
+few sentences — see [Long memory](#long-memory-the-ai-keeps-hold-of-your-task).
 
 It runs on Linux (GNOME, KDE Plasma, Hyprland, Sway, Niri, X11) and Windows, signs in with your own
 ChatGPT / Codex account, and is made by [Sikasio](https://sikasio.com).
@@ -32,17 +34,47 @@ ChatGPT / Codex account, and is made by [Sikasio](https://sikasio.com).
 
 </div>
 
+## Long memory: the AI keeps hold of your task
+
+**The headline feature of SikaDive.** With a plain Skydive client the AI forgets what you asked after a
+few sentences and replies "what should I continue?". We measured why: the service's memory is counted in
+**pictures of your screen**, not in minutes or sentences. Every picture it receives pushes an older part
+of the conversation out — and a client that sends 10 pictures a second fills that memory in well under a
+minute.
+
+SikaDive sends a picture only when it has something new to show:
+
+- **An unchanged screen is not sent again** (one refresh every 5 seconds). Talking over a still screen
+  costs almost no memory.
+- **At most 3 pictures a second while the screen changes**, instead of 10. You can lower it further for
+  an even longer memory.
+- **The AI is told the session is one conversation**: a new sentence adds to the task, "continue" means
+  the task in hand, and it should not ask you to repeat yourself.
+
+| The same test: give the AI a code word, wait, then ask for it | Result |
+|---|---|
+| 10 pictures a second, asked after about 40 seconds | forgotten |
+| 10 pictures a second, asked after about 2 minutes | forgotten |
+| SikaDive, still screen, asked after about 2 minutes | **remembered** |
+| SikaDive, after 80 clicks and about 2 minutes | **remembered** |
+
+These are our own scripted sessions on a test screen (December 2026), not a guarantee: a screen that never
+stops moving — a playing video, a very long run of clicks — still uses the memory up, about three times
+more slowly than before. A side effect of sending less: SikaDive also uses less internet.
+[How it works, in detail](docs/USAGE.md#how-long-the-ai-remembers-inside-one-session).
+
 ## Features
 
 | | |
 |---|---|
+| 🧠 **Long memory** | The AI keeps your task in mind through a long spoken conversation: SikaDive does not flood its memory with repeated pictures of the same screen. [See above](#long-memory-the-ai-keeps-hold-of-your-task). |
 | 🎙️ **Ask by voice or text** | Talk naturally or type your question. Answers come back as speech, text and drawings. |
 | ✍️ **Answers drawn on your screen** | Arrows, boxes, underlines and labels over any app — and you can click straight through them. |
 | 🧹 **A tidy screen** | Each new answer replaces the one before it, so answers never pile up. If you like, a finished answer can also clear itself once you have had time to read it. |
 | 💬 **Conversation view** | Your questions and the AI's replies as chat bubbles, not buried in a log. |
 | 🖱️ **Hands-on help, when you allow it** | The AI can click, scroll and type for you. **Esc Esc** stops everything at once. |
-| 🧭 **Easy to find your way** | A sidebar with Ask, Activity, Settings, Account and Help; settings in plain words. |
-| 🔤 **Big, readable text** | 130 % UI size by default, 100–150 % in Settings, with the Sikasio dark theme. |
+| 🧭 **Simple for a first-time user** | Ask shows three things: what to do now, Connect, and the box to type in. A colour tile per section — Ask, Activity, Settings, Account, Help — and everything expert waits under Settings › Advanced. |
+| 🔤 **Big, readable text** | 130 % UI size by default, 100–150 % in Settings, in a light cream theme with colour tiles or its dark version. |
 | 🟢 **Always know the state** | A status badge (Ready · Connecting · Live), plus your Codex quota and the internet data used. |
 | 🔒 **Private by design** | Nothing is sent until you connect, and only the window you pick in the system share dialog. |
 | 👂 **Offline wake word** | Optional hands-free start and stop, recognised on your computer. |
@@ -61,7 +93,7 @@ ChatGPT / Codex account, and is made by [Sikasio](https://sikasio.com).
 </div>
 
 1. **Open it.** Run `sikadive`. The window opens on **Ask**.
-2. **Sign in** once with your own ChatGPT account — the button is at the bottom left.
+2. **Sign in** once with your own ChatGPT account — the button is in the dark tile at the top right.
 3. **Connect**, then pick the window or screen to share in your desktop's own dialog. Nothing from your
    screen or microphone is sent before this step.
 4. **Ask** out loud, or type a question and press Enter.
@@ -75,9 +107,9 @@ ChatGPT / Codex account, and is made by [Sikasio](https://sikasio.com).
 
 <div align="center">
 
-<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a left rail with Ask, Activity, Settings, Account and Help, a usage card and the Sign in button; the Ask section offers three questions to try, the question box, and the Draw on screen, Share audio and Wake word options.">
+<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a dark rail of colour tiles for Ask, Activity, Settings, Account and Help; a yellow tile saying Sign in to get started with the status, microphone, shrink and close buttons; a dark tile with usage and the Sign in button; three colour tiles with questions to try; and the question box with Send.">
 
-<sub><strong>Ask</strong> — sections on the left, the conversation and your question on the right.</sub>
+<sub><strong>Ask</strong> — what to do now, the one main button, three questions to try and the box to type in.</sub>
 
 <br><br>
 
@@ -174,7 +206,9 @@ stop the session and release all held input immediately.
 
 ### Does it remember what we were talking about?
 Within one connection, yes — and the last answer stays on screen so a follow-up has something to point
-at. A new connection starts with an empty memory on the service's side, so SikaDive hands it a short
+at. The service's memory is counted in pictures of your screen, so SikaDive does not re-send a screen
+that has not changed and sends at most 3 pictures a second when it does; see
+[How long the AI remembers](docs/USAGE.md#how-long-the-ai-remembers-inside-one-session). A new connection starts with an empty memory on the service's side, so SikaDive hands it a short
 recap of the conversation so far (your typed questions and the answers). Spoken questions are not
 written down on your computer, so the recap cannot include them. **Clear log** in Activity empties it.
 

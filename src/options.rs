@@ -209,9 +209,9 @@ pub enum PortalInputMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum BarTheme {
-    Light,
-    /// SikaDive defaults to the dark Sikasio theme.
+    /// SikaDive defaults to the light "Candy blocks" theme: cream ground, colour tiles.
     #[default]
+    Light,
     Dark,
 }
 
@@ -404,10 +404,10 @@ pub struct Options {
     /// Send an additional instruction on reaching the second sandbox button.
     #[arg(long, default_value = "")]
     pub steer_on_step2: String,
-    /// Model reasoning effort (defaults to config.toml or low).
+    /// Model reasoning effort (defaults to config.toml or medium).
     #[arg(long, value_parser = ["none", "xlow", "low", "medium", "high"])]
     reasoning_effort: Option<String>,
-    /// Screen captures per second, up to 30 (defaults to config.toml or 10).
+    /// Screen captures per second, up to 30 (defaults to config.toml or 3).
     #[arg(long)]
     fps: Option<f64>,
     /// Session limit in seconds. Defaults to 35, unlimited with --ui.

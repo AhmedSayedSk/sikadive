@@ -62,7 +62,7 @@ bar_phase() (
 
   # The parts that open inside a section: Advanced settings and its tabs, and the two
   # panes under Ask.
-  for part in settings:advanced settings:audio settings:wake settings:checks ask:instructions ask:planner; do
+  for part in settings:advanced settings:audio settings:wake settings:checks settings:instructions settings:planner; do
     SIKADIVE_BAR_EXPANDED=1 SIKADIVE_BAR_SECTION="${part%%:*}" SIKADIVE_BAR_PANE="${part##*:}" \
       timeout 30 /dist/sikadive >"/tmp/bar-${part##*:}.log" 2>&1 &
     BAR=$!

@@ -370,7 +370,8 @@ mod tests {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
-                Vec2::new(width, 900.0),
+                // Tall enough for Settings with Advanced and the planner pane open below it.
+                Vec2::new(width, 2400.0),
             )),
             events,
             ..Default::default()
@@ -443,6 +444,9 @@ mod tests {
         );
         configure_visuals(&ctx, &app.palette);
         app.state.expanded = true;
+        // The planner opens under Settings › Advanced › This session.
+        app.state.show_section(NavSection::Settings);
+        app.advanced_settings_open = true;
         click(&mut app, &ctx, "Planner");
         assert_eq!(app.state.pane, Some(BarPane::Planner));
         click(&mut app, &ctx, "Direct Skydive");

@@ -43,8 +43,51 @@ const PROBES: &[(Script, char)] = &[
 /// Faces that claim every codepoint but draw placeholder glyphs.
 const PLACEHOLDER_FAMILIES: &[&str] = &["LastResort", "Last Resort"];
 
+// SikaDive "Candy blocks": Outfit (SIL Open Font License, branding/sikadive/fonts/OFL.txt) is
+// the text face; its heavier weights are the named families `semibold` and `display`.
+const OUTFIT: &[(&str, &[u8])] = &[
+    (
+        "Outfit",
+        include_bytes!("../branding/sikadive/fonts/Outfit-Regular.ttf"),
+    ),
+    (
+        SEMIBOLD,
+        include_bytes!("../branding/sikadive/fonts/Outfit-SemiBold.ttf"),
+    ),
+    (
+        DISPLAY,
+        include_bytes!("../branding/sikadive/fonts/Outfit-ExtraBold.ttf"),
+    ),
+];
+const SEMIBOLD: &str = "semibold";
+const DISPLAY: &str = "display";
+
+/// Set once the named families exist in the window's context; unit tests draw without them.
+static BRANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn weight(name: &'static str, size: f32) -> egui::FontId {
+    if BRANDED.load(std::sync::atomic::Ordering::Relaxed) {
+        egui::FontId::new(size, FontFamily::Name(name.into()))
+    } else {
+        egui::FontId::proportional(size)
+    }
+}
+
+/// Buttons, labels of weight: Outfit SemiBold.
+pub(crate) fn semibold(size: f32) -> egui::FontId {
+    weight(SEMIBOLD, size)
+}
+
+/// Headings: Outfit ExtraBold.
+pub(crate) fn display(size: f32) -> egui::FontId {
+    weight(DISPLAY, size)
+}
+
 /// Loads fallback faces in the background and installs them once found.
 pub(crate) fn install(ctx: &egui::Context) {
+    // The brand face is there from the first frame; system fallbacks join when found.
+    ctx.set_fonts(definitions(Vec::new()));
+    BRANDED.store(true, std::sync::atomic::Ordering::Relaxed);
     let ctx = ctx.clone();
     let spawned = std::thread::Builder::new()
         .name("freefall-fonts".into())
@@ -63,7 +106,35 @@ pub(crate) fn install(ctx: &egui::Context) {
 
 fn definitions(fallbacks: Vec<(String, FontData)>) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
+    // Outfit first; egui's own faces stay behind it for symbols and emoji.
+    let behind = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (name, bytes) in OUTFIT {
+        fonts
+            .font_data
+            .insert((*name).to_owned(), FontData::from_static(bytes).into());
+    }
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "Outfit".to_owned());
+    for name in [SEMIBOLD, DISPLAY] {
+        let mut faces = vec![name.to_owned()];
+        faces.extend(behind.iter().cloned());
+        fonts.families.insert(FontFamily::Name(name.into()), faces);
+    }
     for (name, data) in fallbacks {
+        for family in [SEMIBOLD, DISPLAY] {
+            fonts
+                .families
+                .entry(FontFamily::Name(family.into()))
+                .or_default()
+                .push(name.clone());
+        }
         for family in [FontFamily::Proportional, FontFamily::Monospace] {
             fonts.families.entry(family).or_default().push(name.clone());
         }

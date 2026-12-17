@@ -46,6 +46,8 @@ bar_phase() (
     sleep "$1"
     w="$(xdotool getwindowgeometry "$id" | awk '/Geometry/ {split($2, g, "x"); print g[1]}')"
     xdotool windowmove "$id" $(( (1920 - w) / 2 )) "${2:-150}"
+    # Park the pointer in a corner, or a hover highlight or tooltip ends up in the still.
+    xdotool mousemove 1900 1380
     sleep 1
   }
 

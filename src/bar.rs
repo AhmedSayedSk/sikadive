@@ -5680,7 +5680,7 @@ impl BarApp {
                     .font(FontId::proportional(12.5))
                     .desired_rows(2)
                     .desired_width(f32::INFINITY)
-                    .hint_text(RichText::new("hey freefall").color(p.faint)),
+                    .hint_text(RichText::new("hey sikadive").color(p.faint)),
             );
             if start_resp.changed() {
                 *mark_debounced = true;
@@ -5699,7 +5699,7 @@ impl BarApp {
                     .font(FontId::proportional(12.5))
                     .desired_rows(2)
                     .desired_width(f32::INFINITY)
-                    .hint_text(RichText::new("stop freefall").color(p.faint)),
+                    .hint_text(RichText::new("stop sikadive").color(p.faint)),
             );
             if stop_resp.changed() {
                 *mark_debounced = true;
@@ -6446,7 +6446,7 @@ fn button_raw(
     enabled: bool,
     spec: ButtonSpec,
 ) -> egui::Response {
-    let font = FontId::proportional(spec.font);
+    let font = crate::fonts::semibold(spec.font);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font.clone(), tint.text)
@@ -7080,7 +7080,7 @@ impl eframe::App for BarApp {
             .stroke(Stroke::new(1.0, p.border))
             .corner_radius(CornerRadius::same(PANEL_RADIUS))
             .inner_margin(if expanded {
-                Margin::symmetric(16, 12)
+                Margin::same(15)
             } else {
                 Margin::symmetric(10, 8)
             });
@@ -7626,16 +7626,16 @@ mod tests {
 
         state.apply_bar_event(BarEvent::WakeStatus {
             listening: true,
-            text: "Listening locally for “hey freefall”".into(),
+            text: "Listening locally for “hey sikadive”".into(),
         });
         assert!(state.wake_ready);
-        assert_eq!(state.status_line, "Listening locally for “hey freefall”");
+        assert_eq!(state.status_line, "Listening locally for “hey sikadive”");
 
         // Connecting and disconnecting restores standby status while wake_word stays enabled.
         state.apply_event(SessionEvent::State(ConnectionState::Connected));
         assert_eq!(state.status_line, "Connected to Skydive");
         state.apply_event(SessionEvent::State(ConnectionState::Disconnected));
-        assert_eq!(state.status_line, "Listening locally for “hey freefall”");
+        assert_eq!(state.status_line, "Listening locally for “hey sikadive”");
 
         // Listener failure resets the toggle off cleanly and surfaces the error.
         state.apply_bar_event(BarEvent::WakeError("missing pacat".into()));

@@ -41,6 +41,7 @@ pub(super) const ICON: ButtonSpec = ButtonSpec {
     radius: CONTROL_RADIUS,
 };
 /// The one call-to-action of a view (Connect in the rail).
+#[allow(dead_code)]
 pub(super) const CTA: ButtonSpec = ButtonSpec {
     font: 15.0,
     height: 40.0,
@@ -107,7 +108,11 @@ pub(super) fn well<R>(
 /// The small coloured heading above a group.
 pub(super) fn group_label(ui: &mut egui::Ui, p: &Palette, text: &str) {
     ui.add_space(2.0);
-    ui.label(RichText::new(text).size(LABEL).strong().color(p.accent));
+    ui.label(
+        RichText::new(text)
+            .font(crate::fonts::semibold(LABEL))
+            .color(p.accent),
+    );
 }
 
 /// A titled card of rows.
@@ -150,20 +155,28 @@ pub(super) fn row(
 /// A label on the left and its value on the right, on one line.
 pub(super) fn key_value(ui: &mut egui::Ui, p: &Palette, label: &str, value: &str, color: Color32) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(CAPTION).color(p.muted));
+        ui.label(
+            RichText::new(label)
+                .font(crate::fonts::semibold(CAPTION))
+                .color(p.text),
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).size(LABEL).color(color));
+            ui.label(
+                RichText::new(value)
+                    .font(crate::fonts::semibold(CAPTION))
+                    .color(color),
+            );
         });
     });
 }
 
 /// A thin progress bar; `fraction` is 0–1.
 pub(super) fn meter(ui: &mut egui::Ui, p: &Palette, fraction: f32, fill: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
-    ui.painter().rect_filled(rect, 3.0, p.border);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
+    ui.painter().rect_filled(rect, 4.5, p.border);
     let mut done = rect;
-    done.set_width(rect.width() * fraction.clamp(0.0, 1.0));
-    ui.painter().rect_filled(done, 3.0, fill);
+    done.set_width((rect.width() * fraction.clamp(0.0, 1.0)).max(9.0));
+    ui.painter().rect_filled(done, 4.5, fill);
 }
 
 /// A status badge: a dot and a word. It reports; it does not act, so it is not clickable.
@@ -194,6 +207,7 @@ pub(super) fn tool_button(
 }
 
 /// The primary button of a row (Send): filled when it can act, quiet when it cannot.
+#[allow(dead_code)]
 pub(super) fn primary_button(
     ui: &mut egui::Ui,
     p: &Palette,

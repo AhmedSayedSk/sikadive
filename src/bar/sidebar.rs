@@ -5,27 +5,47 @@
 use super::*;
 
 /// Width of the left rail, in UI points.
-const RAIL_WIDTH: f32 = 68.0;
+// The sizes below are the canvas mock-up's pixels divided by 1.3, the default UI scale.
+const RAIL_WIDTH: f32 = 64.0;
 /// Gap between the rail and the section, in UI points.
-const RAIL_GAP: f32 = 24.0;
-/// One rail entry: a colour tile with the section's name under it.
-const NAV_TILE: Vec2 = Vec2::new(52.0, 46.0);
-const NAV_ROW_HEIGHT: f32 = 66.0;
+const RAIL_GAP: f32 = 12.0;
+/// One rail entry: a colour tile; the section's name is its tooltip.
+const NAV_TILE: Vec2 = Vec2::new(44.0, 44.0);
+const NAV_ROW_HEIGHT: f32 = 52.0;
+/// The two window buttons at the foot of the rail (shrink, close).
+const RAIL_FOOT: f32 = 76.0;
 /// Corner of the big tiles (rail, hero, session, suggestions).
 const TILE_RADIUS: u8 = 22;
+/// Gap between tiles.
+const TILE_GAP: f32 = 11.0;
 /// Width of the dark session tile (usage and Connect) beside the hero.
-const SESSION_TILE_WIDTH: f32 = 220.0;
+const SESSION_TILE_WIDTH: f32 = 238.0;
 /// Height of the hero and session tiles, without their inner margin.
-const HERO_HEIGHT: f32 = 132.0;
-const TILE_MARGIN: i8 = 16;
+const HERO_HEIGHT: f32 = 156.0;
+const TILE_MARGIN: i8 = 18;
+/// Connect and the microphone, side by side at the foot of the session tile.
+const SESSION_ROW: f32 = 42.0;
+/// Height of the bar that holds the question box, the option chips and Send.
+const COMPOSER_HEIGHT: f32 = 48.0;
+/// A chip of the composer bar.
+const BAR_CHIP: ButtonSpec = ButtonSpec {
+    font: 12.5,
+    height: 34.0,
+    min_width: 0.0,
+    pad: 12.0,
+    radius: 17,
+};
 /// The full-width Connect / Stop / Sign in button of the session tile.
 const SESSION_BUTTON: ButtonSpec = ButtonSpec {
-    min_width: SESSION_TILE_WIDTH - 2.0 * TILE_MARGIN as f32,
-    ..kit::CTA
+    font: 15.0,
+    height: SESSION_ROW,
+    min_width: SESSION_TILE_WIDTH - 2.0 * TILE_MARGIN as f32 - SESSION_ROW - 8.0,
+    pad: 14.0,
+    radius: 16,
 };
 /// Height of the conversation (or the suggestion tiles) before it stretches to end level
 /// with the rail.
-const CONVERSATION_MIN_HEIGHT: f32 = 104.0;
+const CONVERSATION_MIN_HEIGHT: f32 = 204.0;
 /// Questions offered while the conversation is empty; a click puts one in the prompt.
 const SUGGESTIONS: [&str; 3] = [
     "What am I looking at?",
@@ -262,7 +282,7 @@ fn tile_frame(fill: Color32) -> Frame {
 
 /// Small line icons drawn as shapes, so they never depend on an emoji font being installed.
 fn paint_nav_icon(painter: &egui::Painter, section: NavSection, c: Pos2, color: Color32) {
-    let stroke = Stroke::new(1.6, color);
+    let stroke = Stroke::new(1.9, color);
     match section {
         NavSection::Ask => {
             // Speech bubble with a tail at the bottom left.
@@ -317,6 +337,36 @@ fn paint_nav_icon(painter: &egui::Painter, section: NavSection, c: Pos2, color: 
     }
 }
 
+/// The icon of a suggestion tile: a magnifier, a warning triangle, a pointer.
+fn paint_suggestion_icon(painter: &egui::Painter, index: usize, c: Pos2, color: Color32) {
+    let stroke = Stroke::new(2.2, color);
+    match index {
+        0 => {
+            painter.circle_stroke(c - Vec2::splat(2.0), 6.5, stroke);
+            painter.line_segment([c + Vec2::splat(3.0), c + Vec2::splat(9.0)], stroke);
+        }
+        1 => {
+            let points = vec![
+                c + Vec2::new(0.0, -9.0),
+                c + Vec2::new(10.0, 8.0),
+                c + Vec2::new(-10.0, 8.0),
+            ];
+            painter.add(egui::Shape::closed_line(points, stroke));
+            painter.line_segment([c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, 2.0)], stroke);
+            painter.circle_filled(c + Vec2::new(0.0, 5.2), 1.3, color);
+        }
+        _ => {
+            let points = vec![
+                c + Vec2::new(-7.0, -9.0),
+                c + Vec2::new(9.0, -1.0),
+                c + Vec2::new(1.5, 1.5),
+                c + Vec2::new(-1.0, 9.0),
+            ];
+            painter.add(egui::Shape::closed_line(points, stroke));
+        }
+    }
+}
+
 /// One row of the rail: icon, label and an optional count or dot on the right.
 fn nav_item(
     ui: &mut egui::Ui,
@@ -344,17 +394,6 @@ fn nav_item(
     let painter = ui.painter();
     painter.rect_filled(tile, CornerRadius::same(16), fill);
     paint_nav_icon(painter, section, tile.center(), icon);
-    painter.text(
-        Pos2::new(rect.center().x, tile.bottom() + 3.0),
-        egui::Align2::CENTER_TOP,
-        section.label(),
-        FontId::proportional(11.0),
-        if selected {
-            candy::CREAM
-        } else {
-            mix(candy::CREAM, rail_fill(p), 0.3)
-        },
-    );
     if let Some((text, color)) = badge {
         let at = Pos2::new(tile.right() - 3.0, tile.top() + 3.0);
         if text.is_empty() {
@@ -389,10 +428,10 @@ impl BarApp {
             });
             let section = ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing = Vec2::new(kit::GAP, 10.0);
+                ui.spacing_mut().item_spacing = Vec2::new(kit::GAP, TILE_GAP);
                 // Ask opens with its hero tile, which carries the title and the controls.
                 if self.state.nav == NavSection::Ask {
-                    self.ask_hero_ui(ui, ctx);
+                    self.ask_hero_ui(ui);
                 } else {
                     self.section_header_ui(ui, ctx);
                 }
@@ -433,7 +472,7 @@ impl BarApp {
 
         // The rail is one dark rounded block, as tall as the window's content.
         rail_rect.max.y = row.response.rect.max.y;
-        let bg = rail_rect.expand2(Vec2::new(8.0, 2.0));
+        let bg = rail_rect;
         ui.painter().set(
             rail_bg,
             egui::Shape::rect_filled(bg, CornerRadius::same(TILE_RADIUS), rail_fill(&p)),
@@ -453,17 +492,18 @@ impl BarApp {
     fn rail_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette;
         let top = ui.cursor().top();
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.add_space(12.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(10.0);
         ui.vertical_centered(|ui| {
             ui.add(
                 egui::Image::new(&self.mark)
-                    .fit_to_exact_size(Vec2::splat(36.0))
+                    .fit_to_exact_size(Vec2::splat(40.0))
+                    .corner_radius(CornerRadius::same(13))
                     .alt_text("SikaDive"),
             )
             .on_hover_text("SikaDive — hold and drag an empty part of the window to move it");
         });
-        ui.add_space(12.0);
+        ui.add_space(14.0);
         for section in NavSection::ALL {
             let badge = match section {
                 NavSection::Activity if !self.state.logs.is_empty() => {
@@ -475,23 +515,58 @@ impl BarApp {
                 _ => None,
             };
             if nav_item(ui, &p, section, self.state.nav == section, badge)
-                .on_hover_text(section.hint())
+                .on_hover_text(format!("{} — {}", section.label(), section.hint()))
                 .clicked()
             {
                 self.open_section(ctx, section);
             }
         }
 
-        // The rail holds the sections only; it grows to end level with the section.
+        // Foot of the rail: shrink to the pill, and close. It sits at the window's bottom.
         let used = ui.cursor().top() - top;
-        self.rail_natural_height = used + 8.0;
-        self.rail_foot_height = 0.0;
-        ui.add_space((self.section_height - used).max(8.0));
+        self.rail_natural_height = used + 8.0 + RAIL_FOOT;
+        self.rail_foot_height = RAIL_FOOT;
+        ui.add_space((self.section_height - used - RAIL_FOOT).max(8.0));
+        let ghost = Tint::solid(Color32::TRANSPARENT, candy::CREAM);
+        let spec = ButtonSpec {
+            font: 20.0,
+            height: 34.0,
+            min_width: 44.0,
+            pad: 6.0,
+            radius: 14,
+        };
+        let hide_on_close =
+            self.state.close_behavior(self.tray.is_available()) == CloseBehavior::HideToTray;
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            if button(ui, "", ghost, Lead::Chevron { open: true }, true, spec)
+                .on_hover_text("Shrink to the compact bar")
+                .clicked()
+            {
+                self.flush_settings(ctx);
+                self.state.expanded = false;
+                ctx.request_repaint();
+            }
+            if button(ui, "×", ghost, Lead::None, true, spec)
+                .on_hover_text(if hide_on_close {
+                    "Hide to system tray"
+                } else {
+                    "Close SikaDive"
+                })
+                .clicked()
+            {
+                if hide_on_close {
+                    self.hide_to_tray(ctx);
+                } else {
+                    self.quit_app(ctx);
+                }
+            }
+        });
     }
 
     /// Ask, top row: the hero tile (what to do now, the status and the window controls)
     /// beside the dark session tile (usage and Connect).
-    fn ask_hero_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn ask_hero_ui(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
         let (title, body) = self.conversation_empty_text();
         let fill = match self.state.connection {
@@ -500,37 +575,65 @@ impl BarApp {
             ConnectionState::Disconnected => candy::YELLOW,
         };
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let hero_width = ui.available_width() - SESSION_TILE_WIDTH - 12.0;
+            ui.spacing_mut().item_spacing.x = TILE_GAP;
+            let hero_width = ui.available_width() - SESSION_TILE_WIDTH - TILE_GAP;
             tile_frame(fill).show(ui, |ui| {
                 // The row above lays things side by side; inside a tile they stack.
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.set_width(hero_width - 2.0 * TILE_MARGIN as f32);
                     ui.set_min_height(HERO_HEIGHT);
                     ui.spacing_mut().item_spacing.y = 6.0;
+                    let top = ui.cursor().top();
                     ui.horizontal(|ui| {
-                        ui.set_min_height(kit::CONTROL_HEIGHT);
-                        let (label, filled) = match self.state.connection {
-                            ConnectionState::Connected => ("Live", true),
-                            ConnectionState::Connecting => ("Connecting…", false),
-                            ConnectionState::Demo => ("Preview", true),
-                            ConnectionState::Disconnected => ("Ready", false),
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let label = match self.state.connection {
+                            ConnectionState::Connected => "Live",
+                            ConnectionState::Connecting => "Connecting…",
+                            ConnectionState::Demo => "Preview",
+                            ConnectionState::Disconnected => "Ready",
                         };
-                        ui.add(
-                            egui::Image::new(&self.wordmark_light)
-                                .max_height(24.0)
-                                .alt_text("SikaDive"),
+                        ui.label(
+                            RichText::new("SikaDive")
+                                .font(crate::fonts::display(15.0))
+                                .color(candy::INK),
                         );
-                        kit::status_badge(ui, label, Tint::solid(candy::INK, candy::CREAM), filled)
+                        // The status: an ink pill with a dot in the tile's own colour.
+                        let pill = ButtonSpec {
+                            font: 11.5,
+                            height: 26.0,
+                            min_width: 0.0,
+                            pad: 11.0,
+                            radius: 13,
+                        };
+                        let tint = Tint {
+                            fill: candy::INK,
+                            stroke: candy::INK,
+                            text: candy::CREAM,
+                        };
+                        button_raw(ui, label, tint, Lead::Dot { filled: true }, false, pill)
                             .on_hover_text(format!("{} session", self.mode_badge()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            self.window_controls(ui, ctx, false);
-                        });
                     });
-                    ui.add_space(4.0);
+                    // The heading and its one line sit at the foot of the tile.
+                    let heading = ui.painter().layout(
+                        title.to_owned(),
+                        crate::fonts::display(33.0),
+                        candy::INK,
+                        ui.available_width(),
+                    );
+                    let line = ui.painter().layout(
+                        body.to_owned(),
+                        FontId::proportional(kit::BODY),
+                        candy::INK,
+                        ui.available_width(),
+                    );
+                    let used = ui.cursor().top() - top;
+                    let text_height = heading.size().y + 6.0 + line.size().y;
+                    ui.add_space((HERO_HEIGHT - used - text_height - 6.0).max(8.0));
                     ui.add(
                         egui::Label::new(
-                            RichText::new(title).size(26.0).strong().color(candy::INK),
+                            RichText::new(title)
+                                .font(crate::fonts::display(33.0))
+                                .color(candy::INK),
                         )
                         .wrap(),
                     );
@@ -548,10 +651,40 @@ impl BarApp {
                     ui.set_width(SESSION_TILE_WIDTH - 2.0 * TILE_MARGIN as f32);
                     ui.set_min_height(HERO_HEIGHT);
                     ui.spacing_mut().item_spacing.y = 6.0;
+                    let top = ui.cursor().top();
                     self.usage_rows_ui(ui, &dark);
-                    ui.add_space(10.0);
-                    let session = primary_session_button(ui, &dark, &self.state, SESSION_BUTTON);
-                    self.on_session_button(&session);
+                    // Connect and the microphone sit at the foot of the tile.
+                    let used = ui.cursor().top() - top;
+                    ui.add_space((HERO_HEIGHT - used - SESSION_ROW - 6.0).max(8.0));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let session =
+                            primary_session_button(ui, &dark, &self.state, SESSION_BUTTON);
+                        self.on_session_button(&session);
+                        // The microphone: a coral tile while it is on.
+                        let mut mic_palette = dark;
+                        mic_palette.accent_bg = candy::CORAL;
+                        mic_palette.accent = candy::INK;
+                        let spec = ButtonSpec {
+                            font: 17.0,
+                            height: SESSION_ROW,
+                            min_width: SESSION_ROW,
+                            pad: 6.0,
+                            radius: 16,
+                        };
+                        let mic = mic_button(
+                            ui,
+                            &mic_palette,
+                            &self.state,
+                            self.mic_smoother.value(),
+                            spec,
+                        );
+                        if mic.clicked()
+                            && let Some(action) = self.state.toggle_mic()
+                        {
+                            self.dispatch(action);
+                        }
+                    });
                 });
             });
             tile.response.on_hover_text(self.usage_hint());
@@ -575,15 +708,28 @@ impl BarApp {
                         } else {
                             (format!("{used}%"), p.text)
                         };
-                        kit::key_value(ui, &p, "Codex", &value, color);
+                        // Say which period the figure covers: "Codex · 5-hour", "Codex · weekly".
+                        let name = |seconds: Option<u64>| match seconds {
+                            Some(s) => format!("Codex · {}", crate::protocol::usage_window_name(s)),
+                            None => "Codex limit".to_owned(),
+                        };
+                        let window = account.and_then(|a| a.window_seconds);
+                        kit::key_value(ui, &p, &name(window), &value, color);
                         let fill = if limit {
                             p.red
                         } else if used >= 80 {
                             p.amber
                         } else {
-                            p.accent
+                            candy::MINT
                         };
                         kit::meter(ui, &p, used.min(100) as f32 / 100.0, fill);
+                        if let Some(long) = account.and_then(|a| a.long_used_percent) {
+                            let window = account.and_then(|a| a.long_window_seconds);
+                            let color = if long >= 80 { p.amber } else { p.text };
+                            kit::key_value(ui, &p, &name(window), &format!("{long}%"), color);
+                            let fill = if long >= 80 { p.amber } else { candy::VIOLET };
+                            kit::meter(ui, &p, long.min(100) as f32 / 100.0, fill);
+                        }
                     }
                     None => kit::key_value(ui, &p, "Codex", "—", p.faint),
                 }
@@ -609,8 +755,49 @@ impl BarApp {
         let plan = account
             .and_then(|a| a.plan_type.as_deref())
             .unwrap_or("ChatGPT");
+        // Which period each Codex figure covers and when it starts again, as far as the
+        // service says.
+        let period = |used: Option<u64>, window: Option<u64>, reset: Option<u64>| {
+            let used = used?;
+            let mut line = match window {
+                Some(s) => format!(
+                    "Codex, {} limit: {used}% used",
+                    crate::protocol::usage_window_name(s)
+                ),
+                None => {
+                    format!("Codex limit: {used}% used (the service did not say for which period)")
+                }
+            };
+            if let Some(reset) = reset {
+                line.push_str(&format!(
+                    ", starts again {}",
+                    crate::protocol::usage_reset_text(reset)
+                ));
+            }
+            Some(line)
+        };
+        let codex: Vec<String> = [
+            period(
+                account.and_then(|a| a.used_percent),
+                account.and_then(|a| a.window_seconds),
+                account.and_then(|a| a.reset_after_seconds),
+            ),
+            period(
+                account.and_then(|a| a.long_used_percent),
+                account.and_then(|a| a.long_window_seconds),
+                account.and_then(|a| a.long_reset_after_seconds),
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let codex = if codex.is_empty() {
+            "Codex: usage not checked yet".to_owned()
+        } else {
+            codex.join("\n")
+        };
         format!(
-            "Codex: quota used on your {plan} plan.\n\
+            "{codex}\nOn your {plan} plan.\n\
              Internet: sent {} · received {}{}\n\
              SikaDive sends nothing until you connect.",
             format_bytes(network.sent),
@@ -637,8 +824,7 @@ impl BarApp {
                 ui.set_min_height(kit::CONTROL_HEIGHT);
                 ui.label(
                     RichText::new(self.state.nav.label())
-                        .size(kit::TITLE)
-                        .strong()
+                        .font(crate::fonts::display(kit::TITLE + 2.0))
                         .color(p.text),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -705,7 +891,14 @@ impl BarApp {
     /// badge and the session-instructions badge — all the same height and corner.
     fn header_controls_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette;
-        self.window_controls(ui, ctx, false);
+        // Shrink and close are at the foot of the rail; the header keeps the microphone.
+        ui.spacing_mut().item_spacing.x = kit::GAP;
+        let mic = mic_button(ui, &p, &self.state, self.mic_smoother.value(), kit::ICON);
+        if mic.clicked()
+            && let Some(action) = self.state.toggle_mic()
+        {
+            self.dispatch(action);
+        }
         let (label, tint, filled) = match self.state.connection {
             ConnectionState::Connected => ("Live", p.ok_tint(), true),
             ConnectionState::Connecting => ("Connecting…", p.warning_tint(), false),
@@ -743,13 +936,13 @@ impl BarApp {
         let bubble_width = (ui.available_width() * 0.78).max(120.0);
         // Nothing said yet: three questions to try, one colour tile each.
         if turns.is_empty() {
-            const GAP: f32 = 12.0;
+            const GAP: f32 = TILE_GAP;
             const COLORS: [Color32; 3] = [candy::CORAL, candy::BLUE, candy::VIOLET];
             let width = ((ui.available_width() - 2.0 * GAP) / 3.0).floor();
             let mut suggestion = None;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
-                for (text, color) in SUGGESTIONS.into_iter().zip(COLORS) {
+                for (index, (text, color)) in SUGGESTIONS.into_iter().zip(COLORS).enumerate() {
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::new(width, min_height), Sense::click());
                     let fill = if response.hovered() {
@@ -760,22 +953,26 @@ impl BarApp {
                     let painter = ui.painter();
                     painter.rect_filled(rect, CornerRadius::same(TILE_RADIUS), fill);
                     let inner = rect.shrink(TILE_MARGIN as f32);
-                    painter.text(
-                        inner.left_top(),
-                        egui::Align2::LEFT_TOP,
-                        "TRY ASKING",
-                        FontId::proportional(10.5),
+                    paint_suggestion_icon(
+                        painter,
+                        index,
+                        inner.left_top() + Vec2::splat(11.0),
                         candy::INK,
                     );
+                    // The question at the foot of the tile, under a small "TRY ASKING".
                     let question = painter.layout(
                         text.to_owned(),
-                        FontId::proportional(17.0),
+                        crate::fonts::display(17.0),
                         candy::INK,
                         inner.width(),
                     );
-                    painter.galley(
-                        Pos2::new(inner.left(), inner.bottom() - question.size().y),
-                        question,
+                    let question_top = inner.bottom() - question.size().y;
+                    painter.galley(Pos2::new(inner.left(), question_top), question, candy::INK);
+                    painter.text(
+                        Pos2::new(inner.left(), question_top - 3.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        "T R Y   A S K I N G",
+                        crate::fonts::semibold(8.5),
                         candy::INK,
                     );
                     response
@@ -851,7 +1048,7 @@ impl BarApp {
             ),
             ConnectionState::Disconnected => (
                 "Ask about anything on your screen",
-                "Press Connect, share a window, then speak or type.",
+                "Press Connect and choose a window to share. Answers are spoken and drawn right on your screen.",
             ),
         }
     }
@@ -859,14 +1056,56 @@ impl BarApp {
     /// The prompt box and Send.
     pub(super) fn composer_ui(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = kit::GAP;
-                let can_send = !self.state.prompt_draft.trim().is_empty();
-                let send = kit::primary_button(ui, &p, "Send", can_send);
-                // While a session draws on the screen: erase or hide its drawings.
-                if self.state.is_active() && self.state.overlay {
-                    if kit::tool_button(ui, &p, "Clear drawings", true)
+        let running = self.state.is_active();
+        // One bar, as in the mock-up: the question, the session's switches, and Send.
+        let off = if p.dark {
+            p.surface
+        } else {
+            Color32::from_rgb(241, 233, 219)
+        };
+        let chip = |ui: &mut egui::Ui, label: &str, on: bool, enabled: bool| {
+            let mut tint = Tint::solid(if on { candy::MINT } else { off }, p.text);
+            if on {
+                tint.text = candy::INK;
+            }
+            if !enabled {
+                tint = p.disabled(tint);
+            }
+            let response = button_raw(ui, label, tint, Lead::None, enabled, BAR_CHIP);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, label)
+            });
+            response
+        };
+        Frame::new()
+            .fill(p.input)
+            .stroke(Stroke::new(1.5, p.text))
+            .corner_radius(CornerRadius::same((COMPOSER_HEIGHT / 2.0) as u8))
+            .inner_margin(Margin {
+                left: 14,
+                right: 7,
+                top: 7,
+                bottom: 7,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_height(COMPOSER_HEIGHT - 14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let can_send = !self.state.prompt_draft.trim().is_empty();
+                    let send_tint = if can_send {
+                        p.primary_tint()
+                    } else {
+                        p.disabled(p.primary_tint())
+                    };
+                    let send_spec = ButtonSpec {
+                        font: 13.5,
+                        pad: 17.0,
+                        ..BAR_CHIP
+                    };
+                    let send = button(ui, "Send", send_tint, Lead::None, can_send, send_spec);
+
+                    if chip(ui, "Clear drawings", false, true)
                         .on_hover_text("Erase everything SikaDive has drawn on your screen")
                         .clicked()
                     {
@@ -878,7 +1117,7 @@ impl BarApp {
                         } else {
                             (p.warning_tint(), "Show the hidden drawings")
                         };
-                        let eye = button(ui, "", tint, Lead::Eye { visible }, true, kit::ICON)
+                        let eye = button(ui, "", tint, Lead::Eye { visible }, true, BAR_CHIP)
                             .on_hover_text(hint);
                         if eye.clicked()
                             && let Some(action) = self.state.toggle_overlay_visibility()
@@ -886,15 +1125,68 @@ impl BarApp {
                             self.dispatch(action);
                         }
                     }
-                }
-                let hint = if self.state.is_active() {
-                    "Type a question…"
-                } else {
-                    "Type a question — Enter connects and sends it"
-                };
-                self.prompt_field(ui, hint, send.clicked());
+
+                    let warming_up = self.state.wake_word && !self.state.wake_ready;
+                    let wake_label = if warming_up { "Wake word…" } else { "Wake word" };
+                    if chip(ui, wake_label, self.state.wake_word, true)
+                        .on_hover_text("Listen on this computer for your wake phrase to start and stop. Change the phrases in Settings.")
+                        .clicked()
+                    {
+                        let action = self.state.toggle_wake_word(!self.state.wake_word);
+                        self.dispatch(action);
+                    }
+
+                    let mut prefs_changed = false;
+                    if system_audio_supported(self.state.base_opts.mode) {
+                        let can_change = !running && self.state.base_opts.audio_input.is_none();
+                        if chip(ui, "Share audio", self.state.system_audio, can_change)
+                            .on_hover_text("Also share what your computer plays — including calls and notifications — from the next Connect.")
+                            .clicked()
+                        {
+                            self.state.system_audio = !self.state.system_audio;
+                            prefs_changed = true;
+                        }
+                    }
+                    let overlay_supported = self.state.base_opts.mode != Mode::Android;
+                    if chip(
+                        ui,
+                        "Draw on screen",
+                        self.state.overlay,
+                        !running && overlay_supported,
+                    )
+                    .on_hover_text(
+                        "Draw answers over your apps. You can click straight through the drawings.",
+                    )
+                    .clicked()
+                    {
+                        self.state.overlay = !self.state.overlay;
+                        prefs_changed = true;
+                    }
+                    if prefs_changed {
+                        self.dispatch(BarAction::UpdatePrefs {
+                            system_audio: self.state.system_audio,
+                            overlay: self.state.overlay,
+                            hyprland_bindings: self.state.hyprland_bindings,
+                            monitors: self.state.monitors.clone(),
+                        });
+                    }
+
+                    // The question box has no frame of its own: the bar is its frame.
+                    ui.scope(|ui| {
+                        let visuals = ui.visuals_mut();
+                        visuals.extreme_bg_color = p.input;
+                        visuals.selection.stroke = Stroke::NONE;
+                        for widget in [
+                            &mut visuals.widgets.inactive,
+                            &mut visuals.widgets.hovered,
+                            &mut visuals.widgets.active,
+                        ] {
+                            widget.bg_stroke = Stroke::NONE;
+                        }
+                        self.prompt_field(ui, "Type a question…", send.clicked());
+                    });
+                });
             });
-        });
     }
 
     /// What the next session shares and does, as checkbox chips, with the drawing tools on
@@ -1321,7 +1613,7 @@ impl BarApp {
                 &p,
                 false,
                 "Internet use",
-                "Nothing is sent until you connect. A session uploads your screen as video — up to about 3 Mbps while it changes. The card on the left shows the total.",
+                "Nothing is sent until you connect. A session uploads your screen as video — up to about 3 Mbps while it changes. The dark tile on Ask shows the total.",
                 |_| {},
             );
         });

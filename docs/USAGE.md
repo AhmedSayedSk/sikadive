@@ -13,7 +13,7 @@ diagnostics and development. For the overview, see the [README](../README.md).
 > Freefall's names so upstream fixes merge cleanly: `freefall`, `freefall-rtc` and (on Linux)
 > `freefall-wayland` must stay in the same folder as `sikadive`. Also unchanged: the settings and state
 > folders are named `freefall`, the window class is `freefall-bar`, the GNOME extension is
-> `freefall-overlay@freefall.local`, and the default wake phrases are "hey freefall" / "stop freefall".
+> `freefall-overlay@freefall.local`. The wake phrases are SikaDive's own: "hey sikadive" / "stop sikadive".
 > Started as `freefall`, the program behaves exactly as Freefall does (it needs `--mode linux --bar`
 > and so on).
 
@@ -129,21 +129,21 @@ Open the printed loopback address in Chrome or Chromium.
 A small app with a sidebar. You can drag it from any empty space. It reopens the way you left it — as
 the full window or as the compact pill — and the first run opens the full window.
 
-<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: a dark rail of colour tiles for the five sections; a yellow tile with the status badge, microphone, shrink and close buttons and the next step; a dark tile with usage and the Sign in button; three colour tiles with questions to try; and the question box with Send.">
+<img src="images/sikadive-bar.webp" width="760" alt="The SikaDive window on Ask, signed out: a dark rail of colour tiles for the five sections, with shrink and close at its foot; a yellow tile with the status and the next step in a bold heading; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, four switches and Send.">
 
-- **On the left (the rail):** the logo and one colour tile per section, with its name underneath.
+- **On the left (the rail):** the logo and one colour tile per section — rest the pointer on a tile to
+  read its name — and, at the foot, shrink-to-pill and close.
 - **At the top of Ask:** a big tile that tells you the next step — yellow when ready, blue while
-  connecting, mint while live — with the status badge (**Ready**, **Connecting…** or **Live**), the
-  microphone button, shrink-to-pill and close. Beside it, the dark tile with your usage and the one
-  main button: **Sign in**, **Connect** or **Stop**, whichever is the next step (**Cancel** while it
-  is connecting).
-- **At the top of the other sections:** the title with one line of guidance, and the same status
-  badge and buttons on the right.
+  connecting, mint while live — with the status (**Ready**, **Connecting…** or **Live**). Beside it,
+  the dark tile with your usage, the one main button — **Sign in**, **Connect** or **Stop**, whichever
+  is the next step (**Cancel** while it is connecting) — and the microphone button.
+- **At the top of the other sections:** the title with one line of guidance, and the status badge and
+  the microphone button on the right.
 - A confirmation request or the sign-in panel shows in whichever section you are in.
 
 | Section | What is in it |
 |---|---|
-| **Ask** | Kept to what a first-time user needs. Three colour tiles offer questions to try ("What am I looking at?", "Explain this error", "Show me where to click"); once you have asked something they give way to the conversation, as chat bubbles. Below: the question box and **Send**, and — only while a session is drawing — **Clear drawings** and the hide/show eye. |
+| **Ask** | Kept to what a first-time user needs. Three colour tiles offer questions to try ("What am I looking at?", "Explain this error", "Show me where to click"); once you have asked something they give way to the conversation, as chat bubbles. Below, one bar: the question box, the switches **Draw on screen**, **Share audio** and **Wake word**, **Clear drawings** (and, while a session is drawing, the hide/show eye), and **Send**. |
 | **Activity** | The session log: everything that happened in this session. |
 | **Settings** | Everyday options in plain language, then **Advanced settings** — see [Settings](#settings). Advanced opens with **This session**: the option chips **Draw on screen**, **Share audio** and **Wake word**, and two panes — **Instructions** (notes and rules for this session only) and **Planner**. |
 | **Account** | Your ChatGPT sign-in and saved accounts. |
@@ -229,7 +229,10 @@ and what was on screen, so keep it private.
 
 The dark tile at the top right of Ask, above the main button, shows two things:
 
-- **Codex** — the share of your ChatGPT plan's Codex quota that is used, with a bar.
+- **Codex** — the share of your ChatGPT plan's Codex quota that is used, with a bar. The row names
+  the period the figure covers when the service reports it — "Codex · 5-hour", "Codex · weekly" — and
+  a second, longer limit gets a row of its own. Rest the pointer on the tile to see when each period
+  starts again.
 - **Internet** — the total data of the current or last session, with "Sending X Mbps" while a session
   is live. Hover over the card to see how much was sent and received, and the current upload and
   download speed.
@@ -323,8 +326,8 @@ context = "Ask before closing windows."
 
 [wake_word]
 enabled = false
-start_phrases = ["hey freefall"]
-stop_phrases = ["stop freefall"]
+start_phrases = ["hey sikadive"]
+stop_phrases = ["stop sikadive"]
 threshold = 0.25
 chimes = true
 ```
@@ -344,9 +347,11 @@ chimes = true
 
 Off by default. Turn it on with the **Wake word** chip in **Ask**, in **Settings → Voice**, or with
 `--wake-word`. On standby the microphone stays 100 % local; say the start phrase to connect and the stop
-phrase to hang up (same as **Esc Esc**). The default phrases are still Freefall's — "hey freefall" and
-"stop freefall"; change them in **Settings → Advanced settings → Wake word**, or with `--wake-phrase`
-and `--stop-phrase` (`--wake-threshold` tunes the sensitivity). The ~17 MB offline model is downloaded
+phrase to hang up (same as **Esc Esc**). The default phrases are "hey sikadive" and "stop sikadive".
+SikaDive is not an English word, so the recogniser also accepts how it sounds — "sika dive", "seeka
+dive", "seek a dive". If it does not hear you well, add your own spelling, or any other phrase, in
+**Settings → Advanced settings → Wake word**, or with `--wake-phrase` and `--stop-phrase`
+(`--wake-threshold` tunes the sensitivity). A `config.toml` that still names "hey freefall" keeps working. The ~17 MB offline model is downloaded
 once and SHA-256 verified into `$XDG_DATA_HOME/freefall/models/`.
 
 ## Named local actions (`@ff`)

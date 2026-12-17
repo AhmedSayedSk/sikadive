@@ -283,6 +283,37 @@ pub struct AccountUsageSummary {
     pub limit_reached: Option<bool>,
     pub credits_balance: Option<String>,
     pub skydive_available: Option<bool>,
+    /// SikaDive: how long the window of `used_percent` is and when it starts again, in
+    /// seconds, when the service reports them.
+    pub window_seconds: Option<u64>,
+    pub reset_after_seconds: Option<u64>,
+    /// SikaDive: the second, longer limit (usually the weekly one), when reported.
+    pub long_used_percent: Option<u64>,
+    pub long_window_seconds: Option<u64>,
+    pub long_reset_after_seconds: Option<u64>,
+}
+
+/// SikaDive: "5-hour", "daily", "weekly" — the plain name of a usage window.
+pub fn usage_window_name(seconds: u64) -> String {
+    const HOUR: u64 = 3600;
+    const DAY: u64 = 24 * HOUR;
+    match seconds {
+        s if (6 * DAY..=8 * DAY).contains(&s) => "weekly".to_owned(),
+        s if s >= 28 * DAY => "monthly".to_owned(),
+        s if (DAY - HOUR..=DAY + HOUR).contains(&s) => "daily".to_owned(),
+        s if s >= 2 * DAY => format!("{}-day", (s + DAY / 2) / DAY),
+        s if s >= HOUR => format!("{}-hour", (s + HOUR / 2) / HOUR),
+        s => format!("{}-minute", (s.max(60) + 30) / 60),
+    }
+}
+
+/// SikaDive: "in 40 min", "in 3 h", "in 2 days" — when a usage window starts again.
+pub fn usage_reset_text(seconds: u64) -> String {
+    match seconds {
+        s if s < 3600 => format!("in {} min", (s / 60).max(1)),
+        s if s < 48 * 3600 => format!("in {} h", (s + 1800) / 3600),
+        s => format!("in {} days", (s + 43_200) / 86_400),
+    }
 }
 
 impl AccountUsageSummary {
@@ -626,6 +657,21 @@ fn parse_wham_usage(
         });
     let limit_reached = limits["limit_reached"].as_bool();
     let credits_balance = json_value_display(&data["credits"]["balance"]).map(|s| creds.redact(&s));
+
+    // SikaDive: which period the percentage covers. The field names are the ones the usage
+    // endpoint has been seen to send; a missing one simply leaves the period unnamed.
+    let percent = |v: &Value| {
+        v.as_u64()
+            .or_else(|| v.as_f64().map(|v| v.round().clamp(0.0, 100.0) as u64))
+    };
+    let seconds = |window: &Value, keys: &[&str]| keys.iter().find_map(|k| window[*k].as_u64());
+    let primary = &limits["primary_window"];
+    let long = &limits["secondary_window"];
+    account.window_seconds = seconds(primary, &["limit_window_seconds", "window_seconds"]);
+    account.reset_after_seconds = seconds(primary, &["reset_after_seconds"]);
+    account.long_used_percent = percent(&long["used_percent"]);
+    account.long_window_seconds = seconds(long, &["limit_window_seconds", "window_seconds"]);
+    account.long_reset_after_seconds = seconds(long, &["reset_after_seconds"]);
 
     account.plan_type = plan_type;
     account.used_percent = used_percent;
@@ -1794,6 +1840,7 @@ mod tests {
                 limit_reached: Some(false),
                 credits_balance: Some("0".into()),
                 skydive_available: Some(true),
+                ..Default::default()
             },
         };
 

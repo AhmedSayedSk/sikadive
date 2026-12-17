@@ -106,8 +106,9 @@ clearer UI, Arabic support and safer defaults, while it stays easy to pull upstr
       the answer rules and internet usage; README gains a "How it works" walkthrough (2026-12-17)
 - [ ] Walkthrough video — in progress: `docs/media/sikadive-demo.mp4` with an animated preview and a
       poster in `docs/images/` (the README already points to the video and the preview)
-- [ ] Default wake phrases are still "hey freefall" / "stop freefall" (they can be changed in
-      Settings → Advanced settings → Wake word)
+- [x] Default wake phrases are "hey sikadive" / "stop sikadive" (2026-12-17). The recogniser also
+      accepts the English spellings of how the name sounds (`SIKADIVE_HEARD_AS` in `src/wake/bpe.rs`)
+- [ ] Try the new wake phrase with real voices; tune the spellings or the threshold if it mishears
 
 ### Long memory — the headline feature (2026-12-17)
 - [x] Found why the AI forgets a spoken task after a few sentences: the service's memory is counted

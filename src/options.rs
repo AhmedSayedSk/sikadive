@@ -17,8 +17,9 @@ use crate::{
     },
 };
 
-pub const DEFAULT_WAKE_PHRASE: &str = "hey freefall";
-pub const DEFAULT_STOP_PHRASE: &str = "stop freefall";
+// SikaDive: the product's own name. A config.toml that names "hey freefall" keeps working.
+pub const DEFAULT_WAKE_PHRASE: &str = "hey sikadive";
+pub const DEFAULT_STOP_PHRASE: &str = "stop sikadive";
 pub const DEFAULT_WAKE_THRESHOLD: f32 = 0.25;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -324,8 +325,8 @@ pub struct Options {
     /// Read ink labels locally (eSpeak NG on Linux, Windows Speech API on Windows).
     #[arg(long)]
     speak_labels: bool,
-    /// Listen locally on the microphone for a wake word (default: "hey freefall") to start
-    /// sessions and a stop phrase (default: "stop freefall") to end them hands-free.
+    /// Listen locally on the microphone for a wake word (default: "hey sikadive") to start
+    /// sessions and a stop phrase (default: "stop sikadive") to end them hands-free.
     #[arg(long, conflicts_with_all = ["no_wake_word", "audio_input"])]
     wake_word: bool,
     /// Disable always-listening wake-word mode (overrides config.toml / session.json).

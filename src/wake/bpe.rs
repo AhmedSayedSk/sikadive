@@ -204,8 +204,24 @@ pub fn expand_phrase_variants(phrase: &str) -> Vec<String> {
             out.push(spaced);
         }
     }
+    // SikaDive is not an English word, so the recogniser hears it as the nearest English
+    // ones. Each spelling below is one way people say it; all report the phrase as written.
+    if lower.contains("sikadive") {
+        for heard in SIKADIVE_HEARD_AS {
+            out.push(replace_case_insensitive(trimmed, "sikadive", heard));
+        }
+    }
     out
 }
+
+/// How "SikaDive" sounds to an English recogniser: "see-ka dive" and "sick-a dive".
+const SIKADIVE_HEARD_AS: [&str; 5] = [
+    "sika dive",
+    "seeka dive",
+    "seek a dive",
+    "sica dive",
+    "sicka dive",
+];
 
 fn replace_case_insensitive(input: &str, needle: &str, replacement: &str) -> String {
     let lower = input.to_ascii_lowercase();
@@ -290,6 +306,18 @@ mod tests {
         assert_eq!(
             expand_phrase_variants("stop freefall"),
             vec!["stop freefall", "stop free fall"]
+        );
+        // The product's own name gets the spellings an English recogniser hears it as.
+        assert_eq!(
+            expand_phrase_variants("Hey SikaDive"),
+            vec![
+                "Hey SikaDive",
+                "Hey sika dive",
+                "Hey seeka dive",
+                "Hey seek a dive",
+                "Hey sica dive",
+                "Hey sicka dive",
+            ]
         );
         assert_eq!(expand_phrase_variants("wake up"), vec!["wake up"]);
     }

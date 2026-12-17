@@ -75,7 +75,7 @@ more slowly than before. A side effect of sending less: SikaDive also uses less 
 | 🖱️ **Hands-on help, when you allow it** | The AI can click, scroll and type for you. **Esc Esc** stops everything at once. |
 | 🧭 **Simple for a first-time user** | Ask shows three things: what to do now, Connect, and the box to type in. A colour tile per section — Ask, Activity, Settings, Account, Help — and everything expert waits under Settings › Advanced. |
 | 🔤 **Big, readable text** | 130 % UI size by default, 100–150 % in Settings, in a light cream theme with colour tiles or its dark version. |
-| 🟢 **Always know the state** | A status badge (Ready · Connecting · Live), plus your Codex quota and the internet data used. |
+| 🟢 **Always know the state** | A status badge (Ready · Connecting · Live), plus your Codex quota — named by its period, such as weekly — and the internet data used. |
 | 🔒 **Private by design** | Nothing is sent until you connect, and only the window you pick in the system share dialog. |
 | 👂 **Offline wake word** | Optional hands-free start and stop, recognised on your computer. |
 | 🧩 **Your own shortcuts** | Allowlisted local commands (`@ff`) the AI may run and read back. |
@@ -107,7 +107,7 @@ more slowly than before. A side effect of sending less: SikaDive also uses less 
 
 <div align="center">
 
-<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a dark rail of colour tiles for Ask, Activity, Settings, Account and Help; a yellow tile saying Sign in to get started with the status, microphone, shrink and close buttons; a dark tile with usage and the Sign in button; three colour tiles with questions to try; and the question box with Send.">
+<img src="docs/images/sikadive-bar.webp" width="820" alt="The SikaDive window on first run, over a code editor: a dark rail of colour tiles for Ask, Activity, Settings, Account and Help; a yellow tile with the status and a bold heading, Sign in to get started; a dark tile with usage, the Sign in button and the microphone; three colour tiles with questions to try; and one bar with the question box, the Draw on screen, Share audio, Wake word and Clear drawings switches, and Send.">
 
 <sub><strong>Ask</strong> — what to do now, the one main button, three questions to try and the box to type in.</sub>
 

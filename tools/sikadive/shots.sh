@@ -28,5 +28,5 @@ docker run --rm --name personal-sikadive-shots-run \
   -v "$OUT":/out \
   "$IMAGE" \
   bash -c 'mkdir -p /tmp/shots && cp /shots-src/* /tmp/shots/ && cp /out/wallpaper.png /tmp/shots/ &&
-           { timeout -k 5 180 dbus-run-session -- bash /tmp/shots/run.sh || true; }'
+           { timeout -k 5 300 dbus-run-session -- bash /tmp/shots/run.sh || true; }'
 ls "$OUT"

@@ -34,6 +34,7 @@ use webrtc::rtp_transceiver::rtp_codec::{
     RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
 };
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+use webrtc::stats::StatsReportType;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 
 fn send(value: Value) {
@@ -345,8 +346,13 @@ async fn run(
     let mut previous = Instant::now();
     let mut last_report = previous;
     let mut frames = 0u64;
+    let mut last_network = previous;
     sound.start(audio, dc.clone());
     while let Some(packet) = read_message(&mut reader)? {
+        if last_network.elapsed() >= Duration::from_secs(1) {
+            last_network = Instant::now();
+            report_network(pc).await;
+        }
         match classify_packet(&packet)? {
             IncomingPacket::Jpeg(_) | IncomingPacket::Raw(_) | IncomingPacket::Repeat => {
                 encoder.ingest(packet)?;
@@ -395,6 +401,18 @@ async fn run(
         }
     }
     Ok(())
+}
+
+/// SikaDive: total bytes this session has put on and taken off the wire (video, audio and
+/// the data channel together), for the internet-usage readout in the control bar.
+async fn report_network(pc: &RTCPeerConnection) {
+    for report in pc.get_stats().await.reports.into_values() {
+        if let StatsReportType::Transport(transport) = report {
+            send(json!({"kind":"network","sent":transport.bytes_sent,
+                "received":transport.bytes_received}));
+            return;
+        }
+    }
 }
 
 fn rtc_api(settings: SettingEngine) -> Result<(API, RTCRtpCodecCapability, RTCRtpCodecCapability)> {

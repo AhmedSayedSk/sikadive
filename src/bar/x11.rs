@@ -104,6 +104,8 @@ impl BarApp {
                 .clicked()
                 {
                     self.state.settings.tab = SettingsTab::General;
+                    // Reply settings live in the advanced editor's General tab (Option H).
+                    self.advanced_settings_open = true;
                     self.set_pane(ui.ctx(), Some(BarPane::Settings));
                 }
             });

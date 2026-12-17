@@ -153,7 +153,14 @@ impl Screen {
                 context.push_str(" For diagram labels and callouts, start the text1 text with '@label ' and supply a point at the target. Draw each box as a closed pen stroke first, then place its short label inside. Omit the prefix for ordinary floating replies.");
             }
             if !directed {
-                context.push_str(" Answer spoken or typed questions on screen with a brief, readable text1 ink reply. Leave room for the reply and keep it visible until the next request.");
+                context.push_str(" Answer spoken or typed questions on screen with a brief, readable text1 ink reply. Leave room for the reply");
+                // SikaDive: when the client takes old answers down itself, the model should not
+                // also erase them — a stroke that misses part of a card leaves fragments behind.
+                if opts.answer_lifetime() == crate::config::AnswerLifetime::Keep {
+                    context.push_str(" and keep it visible until the next request.");
+                } else {
+                    context.push_str(". This client removes each answer from the screen by itself when the next one starts, so do not erase your earlier replies.");
+                }
             }
             if opts.has_local_actions() {
                 opts.actions.describe(&mut context);

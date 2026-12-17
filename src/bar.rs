@@ -32,9 +32,9 @@ use crate::{
     },
     brand,
     config::{
-        ConfigFile, PLANNER_INTERVAL, PlannerConfig, REASONING_EFFORTS, ReviewChange,
-        WakeWordSetting, WakeWordTable, default_state_dir, display_path, format_argv, parse_argv,
-        resolve_load_path,
+        AnswerLifetime, ConfigFile, PLANNER_INTERVAL, PlannerConfig, REASONING_EFFORTS,
+        ReviewChange, WakeWordSetting, WakeWordTable, default_state_dir, display_path, format_argv,
+        parse_argv, resolve_load_path,
     },
     demo,
     ink::Tone,
@@ -48,9 +48,13 @@ use crate::{
 };
 
 mod accounts;
+mod kit;
 mod planner;
+mod sidebar;
 #[cfg(target_os = "linux")]
 mod x11;
+
+use sidebar::NavSection;
 
 pub const DOUBLE_ESCAPE_WINDOW: Duration = Duration::from_millis(800);
 pub const BAR_STATE_FILE_NAME: &str = "bar-state.json";
@@ -105,6 +109,9 @@ pub struct BarPosition {
 pub struct BarWindowState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<BarPosition>,
+    /// SikaDive: whether the window was last left as the full app (true) or the compact pill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<bool>,
 }
 
 impl BarWindowState {
@@ -114,7 +121,10 @@ impl BarWindowState {
         if let Some(pos) = parsed.position
             && (!pos.x.is_finite() || !pos.y.is_finite())
         {
-            return Some(Self { position: None });
+            return Some(Self {
+                position: None,
+                ..parsed
+            });
         }
         Some(parsed)
     }
@@ -325,6 +335,8 @@ struct PositionTracker {
     saved: Option<BarPosition>,
     pending: Option<BarPosition>,
     dirty_since: Option<Instant>,
+    /// SikaDive: the expanded / compact choice written alongside the position.
+    expanded: Option<bool>,
 }
 
 impl PositionTracker {
@@ -334,7 +346,31 @@ impl PositionTracker {
             saved: initial,
             pending: None,
             dirty_since: None,
+            expanded: None,
         }
+    }
+
+    /// Remember whether the window is the full app or the pill, so it reopens the same way.
+    fn remember_expanded(&mut self, expanded: bool) {
+        if self.expanded == Some(expanded) {
+            return;
+        }
+        self.expanded = Some(expanded);
+        self.save(self.saved);
+    }
+
+    fn save(&self, position: Option<BarPosition>) -> bool {
+        if let Some(path) = &self.path {
+            let state = BarWindowState {
+                position,
+                expanded: self.expanded,
+            };
+            if let Err(err) = state.save_to_path(path) {
+                eprintln!("[BAR] Could not save window state: {err:#}");
+                return false;
+            }
+        }
+        true
     }
 
     fn observe(&mut self, outer_rect: Option<egui::Rect>, now: Instant) {
@@ -370,25 +406,20 @@ impl PositionTracker {
         if self.saved == Some(pos) {
             return;
         }
-        if let Some(path) = &self.path {
-            let state = BarWindowState {
-                position: Some(pos),
-            };
-            if let Err(err) = state.save_to_path(path) {
-                eprintln!("[BAR] Could not save window position: {err:#}");
-                return;
-            }
+        if !self.save(Some(pos)) {
+            return;
         }
         self.saved = Some(pos);
     }
 }
 
-// SikaDive: widths are in UI points; the default 130% UI size turns 620 into ~806 px.
+// SikaDive: widths are in UI points; the default 130% UI size turns 780 into ~1014 px.
+// Option H adds a 150-point rail beside the section.
 fn expanded_bar_width(mode: Mode) -> f32 {
     if system_audio_supported(mode) {
-        620.0
+        820.0
     } else {
-        560.0
+        760.0
     }
 }
 
@@ -700,6 +731,7 @@ pub struct SettingsEditor {
     pub auto_connect: bool,
     pub overlay: bool,
     pub typewriter: Option<bool>,
+    pub answers: AnswerLifetime,
     pub hyprland_bindings: bool,
     pub portal_input: PortalInputMode,
     pub monitors: Monitors,
@@ -761,6 +793,7 @@ impl SettingsEditor {
             auto_connect: cfg.auto_connect.unwrap_or(false),
             overlay: cfg.overlay.unwrap_or(true),
             typewriter: cfg.typewriter,
+            answers: cfg.answers.unwrap_or_default(),
             hyprland_bindings: cfg.hyprland_bindings.unwrap_or(true),
             portal_input: cfg.portal_input.unwrap_or_default(),
             monitors: cfg.monitors.clone().unwrap_or_default(),
@@ -870,6 +903,7 @@ impl SettingsEditor {
             system_audio: merge_setting(base.system_audio, self.system_audio, false),
             overlay: merge_setting(base.overlay, self.overlay, true),
             typewriter: self.typewriter,
+            answers: merge_setting(base.answers, self.answers, AnswerLifetime::default()),
             monitors: merge_setting(
                 base.monitors.clone(),
                 self.monitors.clone(),
@@ -1277,6 +1311,10 @@ pub struct BarState {
     pub windows_monitors: Vec<WindowsMonitorInfo>,
     pub status_line: String,
     pub status_tone: Tone,
+    /// SikaDive (Option H): the section shown beside the rail of the expanded bar.
+    pub nav: NavSection,
+    /// SikaDive: internet use of the current or last session.
+    pub network: sidebar::NetworkUsage,
     pub pane: Option<BarPane>,
     pub session_context: String,
     pub clear_context_on_disconnect: bool,
@@ -1342,6 +1380,8 @@ impl BarState {
             windows_monitors: Vec::new(),
             status_line,
             status_tone: Tone::Info,
+            nav: NavSection::Ask,
+            network: sidebar::NetworkUsage::default(),
             pane: None,
             session_context: String::new(),
             clear_context_on_disconnect: false,
@@ -1351,8 +1391,7 @@ impl BarState {
             diagnostics: DiagnosticsState::default(),
             audio_devices: AudioDeviceList::default(),
             audio_devices_loading: false,
-            // SikaDive: SIKADIVE_BAR_EXPANDED=1 opens the full spotlight panel at launch.
-            expanded: std::env::var_os("SIKADIVE_BAR_EXPANDED").is_some_and(|v| v == "1"),
+            expanded: false,
             logs: VecDeque::new(),
             log_copy_feedback: None,
             double_escape: DoubleEscape::new(),
@@ -2034,6 +2073,7 @@ impl BarState {
                         }
                         self.live_overlay = None;
                         self.mic_level = 0.0;
+                        self.network.start();
                         self.status_line = "Connecting to Skydive…".into();
                         self.status_tone = Tone::Info;
                     }
@@ -2050,6 +2090,7 @@ impl BarState {
                         self.status_tone = Tone::Info;
                     }
                     ConnectionState::Disconnected => {
+                        self.network.stop();
                         self.live_mic = None;
                         self.live_overlay = None;
                         self.mic_level = 0.0;
@@ -2149,6 +2190,11 @@ impl BarState {
                     } else {
                         0.0
                     };
+                }
+            }
+            SessionEvent::Network { sent, received } => {
+                if self.is_active() {
+                    self.network.record(sent, received, Instant::now());
                 }
             }
             SessionEvent::Cleared => {
@@ -3470,6 +3516,18 @@ struct BarApp {
     usage_requested: bool,
     /// SikaDive: connection state seen last frame, to refresh usage when a session ends.
     last_connection: ConnectionState,
+    /// SikaDive (Option H): the full settings editor is open below the plain-language rows.
+    advanced_settings_open: bool,
+    /// SikaDive (Option H): last frame's section height and rail-foot height, so the usage
+    /// card and Connect sit at the bottom of the rail.
+    section_height: f32,
+    rail_foot_height: f32,
+    /// SikaDive (Option H): the rail's own height (logo, sections, usage, Connect), and the
+    /// extra height the Ask conversation or the Activity log takes to end level with it.
+    rail_natural_height: f32,
+    section_fill: f32,
+    /// SikaDive: put the keyboard focus in the prompt on the next frame (after a suggestion).
+    focus_prompt: bool,
 }
 
 impl BarApp {
@@ -3488,6 +3546,50 @@ impl BarApp {
     ) -> Self {
         let palette = Palette::for_theme(opts.bar_theme());
         let mut state = BarState::new(opts);
+        // SikaDive: reopen the way the window was left — the full app or the compact pill —
+        // and open as the full app the first time. SIKADIVE_BAR_EXPANDED=1 / 0 overrides it.
+        let remembered = state_path
+            .as_deref()
+            .and_then(BarWindowState::load_from_path)
+            .and_then(|saved| saved.expanded);
+        state.expanded = match std::env::var("SIKADIVE_BAR_EXPANDED").ok().as_deref() {
+            Some("1") => true,
+            Some("0") => false,
+            _ => remembered.unwrap_or(state_path.is_some()),
+        };
+        let mut position_tracker = PositionTracker::new(state_path, initial_position);
+        position_tracker.expanded = Some(state.expanded);
+        // SikaDive: SIKADIVE_BAR_SECTION=settings (or ask, activity, account, help) opens
+        // that section of the expanded bar at launch.
+        if let Some(section) = std::env::var("SIKADIVE_BAR_SECTION")
+            .ok()
+            .as_deref()
+            .and_then(NavSection::from_name)
+        {
+            state.show_section(section);
+        }
+        // SIKADIVE_BAR_PANE=advanced, instructions or planner also opens that part, and a
+        // settings tab name (audio, wake, actions, checks) picks the advanced tab.
+        let launch_pane = std::env::var("SIKADIVE_BAR_PANE").unwrap_or_default();
+        match launch_pane.as_str() {
+            "instructions" => {
+                state.show_section(NavSection::Ask);
+                state.pane = Some(BarPane::Context);
+            }
+            "planner" => {
+                state.show_section(NavSection::Ask);
+                state.pane = Some(BarPane::Planner);
+            }
+            "audio" => state.settings.tab = SettingsTab::Audio,
+            "wake" => state.settings.tab = SettingsTab::Wake,
+            "actions" => state.settings.tab = SettingsTab::Actions,
+            "checks" => state.settings.tab = SettingsTab::Diagnostics,
+            _ => {}
+        }
+        let advanced_settings_open = matches!(
+            launch_pane.as_str(),
+            "advanced" | "audio" | "wake" | "actions" | "checks"
+        );
         #[cfg(target_os = "linux")]
         if state.compositor == Compositor::X11 {
             state.refresh_x11();
@@ -3514,7 +3616,7 @@ impl BarApp {
             actions,
             events,
             repaint,
-            position_tracker: PositionTracker::new(state_path, initial_position),
+            position_tracker,
             tray,
             last_tray_state: Some(initial_tray),
             quitting: false,
@@ -3526,6 +3628,12 @@ impl BarApp {
             last_bar_input: None,
             usage_requested: false,
             last_connection: ConnectionState::Disconnected,
+            advanced_settings_open,
+            section_height: 0.0,
+            rail_foot_height: 0.0,
+            rail_natural_height: 0.0,
+            section_fill: 0.0,
+            focus_prompt: false,
         }
     }
 
@@ -3671,14 +3779,22 @@ impl BarApp {
         )
     }
 
-    /// Close, expand/collapse, session and mic buttons, laid out right to left.
-    /// Returns the left edge of the mic button.
-    fn window_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> f32 {
+    /// Close, collapse, Connect and mic, right to left; returns the left edge of the last
+    /// control. The compact pill (`pill`) draws them bare and small. The dashboard header
+    /// draws close, collapse and mic as matching kit icon buttons and leaves Connect to the
+    /// rail.
+    fn window_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, pill: bool) -> f32 {
         let p = self.palette;
-        ui.spacing_mut().item_spacing.x = 6.0;
+        let (spec, tint) = if pill {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            (ButtonSpec::CLOSE, p.ghost_tint())
+        } else {
+            ui.spacing_mut().item_spacing.x = kit::GAP;
+            (kit::ICON, p.off_tint())
+        };
         let hide_on_close =
             self.state.close_behavior(self.tray.is_available()) == CloseBehavior::HideToTray;
-        let close = button(ui, "×", p.ghost_tint(), Lead::None, true, ButtonSpec::CLOSE);
+        let close = button(ui, "×", tint, Lead::None, true, spec);
         if close
             .on_hover_text(if hide_on_close {
                 "Hide to system tray"
@@ -3695,19 +3811,12 @@ impl BarApp {
         }
 
         let expanded = self.state.expanded;
-        let toggle = button(
-            ui,
-            "",
-            p.ghost_tint(),
-            Lead::Chevron { open: expanded },
-            true,
-            ButtonSpec::CLOSE,
-        )
-        .on_hover_text(if expanded {
-            "Hide controls"
-        } else {
-            "Show controls and log"
-        });
+        let toggle = button(ui, "", tint, Lead::Chevron { open: expanded }, true, spec)
+            .on_hover_text(if expanded {
+                "Shrink to the compact bar"
+            } else {
+                "Open the full window"
+            });
         if toggle.clicked() {
             if expanded {
                 self.flush_settings(ctx);
@@ -3716,7 +3825,22 @@ impl BarApp {
             ctx.request_repaint();
         }
 
-        let session = primary_session_button(ui, &p, &self.state);
+        if pill {
+            let session = primary_session_button(ui, &p, &self.state, ButtonSpec::ACTION);
+            self.on_session_button(&session);
+        }
+        // The microphone: on / off before a session, mute / unmute during one.
+        let mic = mic_button(ui, &p, &self.state, self.mic_smoother.value(), spec);
+        if mic.clicked()
+            && let Some(action) = self.state.toggle_mic()
+        {
+            self.dispatch(action);
+        }
+        mic.rect.left()
+    }
+
+    /// Connect / Stop / Sign in pressed, wherever the button is drawn.
+    fn on_session_button(&mut self, session: &egui::Response) {
         // A double-click on Stop must not start a new session.
         let repeated_start = self.state.connection == ConnectionState::Disconnected
             && (session.double_clicked() || session.triple_clicked());
@@ -3726,14 +3850,6 @@ impl BarApp {
         {
             self.dispatch(action);
         }
-
-        let mic = mic_button(ui, &p, &self.state, self.mic_smoother.value());
-        if mic.clicked()
-            && let Some(action) = self.state.toggle_mic()
-        {
-            self.dispatch(action);
-        }
-        mic.rect.left()
     }
 
     fn prompt_field(
@@ -3770,6 +3886,9 @@ impl BarApp {
                 .hint_text(RichText::new(hint).color(p.faint))
                 .margin(Margin::symmetric(10, 7)),
         );
+        if std::mem::take(&mut self.focus_prompt) {
+            input.request_focus();
+        }
         let enter_pressed = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if (enter_pressed || send_clicked)
             && let Some(action) = self.state.submit_prompt()
@@ -3788,6 +3907,19 @@ impl BarApp {
         if self.state.pane != pane {
             self.flush_settings(ctx);
             self.state.pane = pane;
+        }
+        // SikaDive (Option H): a pane opened from a badge or another pane shows its section,
+        // and a settings tab other than General opens the advanced editor on that tab.
+        if let Some(pane) = pane {
+            self.state.nav = NavSection::for_pane(pane, self.state.settings.tab);
+            if pane == BarPane::Settings
+                && !matches!(
+                    self.state.settings.tab,
+                    SettingsTab::General | SettingsTab::Account
+                )
+            {
+                self.advanced_settings_open = true;
+            }
         }
         ctx.request_repaint();
     }
@@ -3935,7 +4067,7 @@ impl BarApp {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.window_controls(ui, ctx);
+                self.window_controls(ui, ctx, true);
                 if let Some(visible) = self.state.live_overlay {
                     let eye = overlay_eye_button(ui, &self.palette, visible);
                     if eye.clicked()
@@ -3945,7 +4077,8 @@ impl BarApp {
                     }
                 }
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let input = self.prompt_field(ui, "Ask Skydive…", false);
+                // Short enough to show in full in the compact pill at every UI size.
+                let input = self.prompt_field(ui, "Ask…", false);
                 // egui keeps widget focus after the window loses it.
                 let window_focused = ui.input(|i| i.focused);
                 self.prompt_open =
@@ -4035,8 +4168,8 @@ impl BarApp {
         Frame::new()
             .fill(p.log_bg)
             .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 8))
+            .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
+            .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 match sign_in {
@@ -4258,94 +4391,11 @@ impl BarApp {
             });
     }
 
-    fn expanded_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
-        let p = self.palette;
-        let header = ui.horizontal(|ui| {
-            ui.set_min_height(ButtonSpec::ACTION.height);
-            let wordmark = ui.add(
-                egui::Image::new(self.active_wordmark())
-                    .max_height(28.0)
-                    .alt_text("SikaDive")
-                    .sense(Sense::drag()),
-            );
-            if wordmark.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            // SikaDive (Option B): one live status chip instead of the bare platform label.
-            let (chip_label, chip_tint, filled) = match self.state.connection {
-                ConnectionState::Connected => ("Live", p.ok_tint(), true),
-                ConnectionState::Connecting => ("Connecting…", p.warning_tint(), false),
-                ConnectionState::Demo => ("Preview", p.accent_tint(), true),
-                ConnectionState::Disconnected => ("Ready", p.off_tint(), false),
-            };
-            let chip = button(
-                ui,
-                chip_label,
-                chip_tint,
-                Lead::Dot { filled },
-                true,
-                ButtonSpec::GHOST,
-            )
-            .on_hover_text(format!("{} session", self.mode_badge()));
-            let mut drag_left = chip.rect.right();
-            if self.state.has_session_context() || self.state.session_context_dirty() {
-                let (label, tint) = if self.state.session_context_dirty() {
-                    ("Context modified", p.warning_tint())
-                } else {
-                    ("Context active", p.accent_tint())
-                };
-                let badge = button(
-                    ui,
-                    label,
-                    tint,
-                    Lead::Dot { filled: true },
-                    true,
-                    ButtonSpec::GHOST,
-                )
-                .on_hover_text(self.context_badge_tooltip());
-                drag_left = badge.rect.right();
-                if badge.clicked() {
-                    self.toggle_pane(ctx, BarPane::Context);
-                }
-            }
-            let drag_right = ui
-                .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let controls_left = self.window_controls(ui, ctx);
-                    self.auth_badge_ui(ui).unwrap_or(controls_left)
-                })
-                .inner;
-            (drag_left, drag_right)
-        });
-        let (drag_left, drag_right) = header.inner;
-        let mut drag_rect = header.response.rect;
-        drag_rect.min.x = drag_left + ui.spacing().item_spacing.x;
-        drag_rect.max.x = drag_right - ui.spacing().item_spacing.x;
-        if drag_rect.width() > 0.0 {
-            let drag_handle =
-                ui.interact(drag_rect, ui.scope_id().with("drag_handle"), Sense::drag());
-            if drag_handle.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-        }
-
-        if self.state.pending_confirm.is_some() {
-            self.confirm_banner_ui(ui);
-        }
-
+    /// SikaDive (Option H): the Ask section — conversation, prompt, quick toggles, and the
+    /// Context and Planner panes. The header, rail and other sections live in `sidebar.rs`.
+    fn ask_section_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
         self.conversation_ui(ui);
-
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let can_send = !self.state.prompt_draft.trim().is_empty();
-                let send =
-                    action_button(ui, &p, "Send", p.primary_tint(), can_send, ButtonSpec::SEND);
-                self.prompt_field(
-                    ui,
-                    "Ask anything about your screen… (Enter to connect or send)",
-                    send.clicked(),
-                );
-            });
-        });
+        self.composer_ui(ui);
 
         #[cfg(target_os = "linux")]
         if self.state.compositor == Compositor::X11 {
@@ -4354,352 +4404,15 @@ impl BarApp {
         if self.state.pane != Some(BarPane::Planner) {
             self.planner_controls(ui);
         }
-        let session_running = self.state.is_active();
-        let wake_cfg = self.state.base_opts.wake_config();
-        let wake_hint = format!(
-            "Listen locally for “{}” to start and “{}” to stop (configurable in Settings / config.toml)",
-            wake_cfg.primary_start_phrase(),
-            wake_cfg.primary_stop_phrase()
-        );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-
-            let mut prefs_changed = false;
-            if system_audio_supported(self.state.base_opts.mode) {
-                prefs_changed = toggle_chip(
-                    ui,
-                    &p,
-                    &mut self.state.system_audio,
-                    "System audio",
-                    !session_running && self.state.base_opts.audio_input.is_none(),
-                    false,
-                )
-                .on_hover_text("Share all playback, including calls and notifications, on the next Connect or Wake. Wake always includes the microphone. On one track, speech replaces playback.")
-                .clicked();
-            }
-
-            let mut wake_selected = self.state.wake_word;
-            let wake_btn = toggle_chip(
-                ui,
-                &p,
-                &mut wake_selected,
-                "Wake",
-                true,
-                self.state.wake_word && !self.state.wake_ready,
-            )
-            .on_hover_text(&wake_hint);
-            if wake_btn.clicked() {
-                let action = self.state.toggle_wake_word(wake_selected);
-                self.dispatch(action);
-            }
-
-            let overlay_supported = self.state.base_opts.mode != Mode::Android;
-            let actions = self.state.base_opts.has_local_actions() && self.state.overlay;
-            let overlay_btn = toggle_chip(
-                ui,
-                &p,
-                &mut self.state.overlay,
-                if actions { "Overlay + @ff" } else { "Overlay" },
-                !session_running && overlay_supported,
-                false,
-            )
-            .on_hover_text(if actions {
-                "Click-through desktop ink overlay and configured @ff actions"
-            } else {
-                "Click-through desktop ink overlay"
-            });
-            prefs_changed |= overlay_btn.clicked();
-
-            if self.state.base_opts.mode == Mode::Linux
-                && self.state.compositor == Compositor::Hyprland
-            {
-                let shortcuts_btn = toggle_chip(
-                    ui,
-                    &p,
-                    &mut self.state.hyprland_bindings,
-                    "Shortcuts",
-                    !session_running,
-                    false,
-                )
-                .on_hover_text(
-                    "Share described Hyprland Super shortcuts in session context (applies on next Connect)",
-                );
-                prefs_changed |= shortcuts_btn.clicked();
-            }
-            if self.state.base_opts.mode == Mode::Windows {
-                let label = self.state.windows_monitor_chip_label();
-                let hint = self.state.windows_monitor_hint();
-                let tint = if self.state.monitors.is_primary_or_focused() {
-                    p.off_tint()
-                } else {
-                    p.accent_tint()
-                };
-                if button(ui, &label, tint, Lead::None, !session_running, ButtonSpec::CHIP)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    let action = self.state.cycle_windows_monitor();
-                    self.dispatch(action);
-                }
-            }
-            if prefs_changed {
-                self.dispatch(BarAction::UpdatePrefs {
-                    system_audio: self.state.system_audio,
-                    overlay: self.state.overlay,
-                    hyprland_bindings: self.state.hyprland_bindings,
-                    monitors: self.state.monitors.clone(),
-                });
-            }
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let clear = action_button(
-                    ui,
-                    &p,
-                    "Clear overlay",
-                    p.secondary_tint(),
-                    true,
-                    ButtonSpec::CHIP,
-                );
-                if clear.clicked() {
-                    self.dispatch(BarAction::ClearOverlay);
-                }
-
-                let test = action_button(
-                    ui,
-                    &p,
-                    "Test overlay",
-                    p.accent_tint(),
-                    self.state.overlay,
-                    ButtonSpec::CHIP,
-                );
-                if test
-                    .on_hover_text("Draw a local sample click-through ink box & label")
-                    .clicked()
-                {
-                    self.dispatch(BarAction::TestOverlay {
-                        overlay: self.state.overlay,
-                    });
-                }
-
-                if let Some(visible) = self.state.live_overlay {
-                    let (label, tint, hint) = if visible {
-                        (
-                            "Hide ink",
-                            p.secondary_tint(),
-                            "Hide overlay ink without erasing drawings",
-                        )
-                    } else {
-                        ("Show ink", p.warning_tint(), "Show hidden overlay ink")
-                    };
-                    let vis_btn = button(
-                        ui,
-                        label,
-                        tint,
-                        Lead::Eye { visible },
-                        true,
-                        ButtonSpec::CHIP,
-                    )
-                    .on_hover_text(hint);
-                    if vis_btn.clicked()
-                        && let Some(action) = self.state.toggle_overlay_visibility()
-                    {
-                        self.dispatch(action);
-                    }
-                }
-            });
-        });
-
-        let (line, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().rect_filled(line, 0.0, p.border);
-
-        if self.state.sign_in.is_visible() {
-            self.sign_in_panel_ui(ui, ctx, now);
-        }
-
-        ui.horizontal(|ui| {
-            let has_ctx = self.state.has_session_context();
-            let ctx_dirty = self.state.session_context_dirty();
-            let context_tint = if ctx_dirty {
-                p.warning_tint()
-            } else if self.state.pane == Some(BarPane::Context) || has_ctx {
-                p.accent_tint()
-            } else {
-                p.ghost_tint()
-            };
-            let context_btn = button(
-                ui,
-                "Context",
-                context_tint,
-                Lead::Chevron {
-                    open: self.state.pane == Some(BarPane::Context),
-                },
-                true,
-                ButtonSpec::GHOST,
-            )
-            .on_hover_text(
-                "Add temporary, session-scoped notes and guardrails (not saved to config.toml)",
-            );
-            if has_ctx || ctx_dirty {
-                let dot_color = if ctx_dirty { p.amber } else { p.accent };
-                ui.painter().circle_filled(
-                    Pos2::new(context_btn.rect.right() - 3.0, context_btn.rect.top() + 3.0),
-                    3.0,
-                    dot_color,
-                );
-            }
-            if context_btn.clicked() {
-                self.toggle_pane(ctx, BarPane::Context);
-            }
-
-            let log_label = format!("Log ({})", self.state.logs.len());
-            for (pane, label, hint) in [
-                (
-                    BarPane::Planner,
-                    "Planner",
-                    "Direct Skydive, read reports and adjust reviews",
-                ),
-                (BarPane::Log, log_label.as_str(), "Open the session log"),
-                (
-                    BarPane::Settings,
-                    "Settings",
-                    "Edit defaults saved to config.toml",
-                ),
-            ] {
-                let open = self.state.pane == Some(pane);
-                let tint =
-                    if open || (pane == BarPane::Planner && self.state.planner_status.is_some()) {
-                        p.accent_tint()
-                    } else {
-                        p.ghost_tint()
-                    };
-                if button(
-                    ui,
-                    label,
-                    tint,
-                    Lead::Chevron { open },
-                    true,
-                    ButtonSpec::GHOST,
-                )
-                .on_hover_text(hint)
-                .clicked()
-                {
-                    self.toggle_pane(ctx, pane);
-                }
-            }
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let stop_hint = if self.state.wake_word {
-                    format!("Esc Esc or “{}”", wake_cfg.primary_stop_phrase())
-                } else {
-                    "Esc Esc stops".to_owned()
-                };
-                ui.label(RichText::new(stop_hint).size(11.0).color(p.faint));
-                self.usage_meter_ui(ui);
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let status = self.status_text(now).unwrap_or_default();
-                    ui.add(egui::Label::new(status).truncate());
-                });
-            });
-        });
+        self.session_options_ui(ui);
+        kit::divider(ui, &self.palette);
+        self.ask_footer_ui(ui, ctx, now);
 
         match self.state.pane {
             Some(BarPane::Context) => self.context_ui(ui, ctx),
             Some(BarPane::Planner) => self.planner_pane_ui(ui, ctx, now),
-            Some(BarPane::Log) => self.log_drawer_ui(ui, ctx, now),
-            Some(BarPane::Settings) => self.settings_ui(ui, ctx, now),
-            None => {}
+            Some(BarPane::Log | BarPane::Settings) | None => {}
         }
-    }
-
-    /// SikaDive (Option B): the latest exchanges with Skydive as chat bubbles, newest at the bottom.
-    fn conversation_ui(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette;
-        let turns = conversation_turns(&self.state.logs);
-        let bubble_width = (ui.available_width() * 0.78).max(120.0);
-        Frame::new()
-            .fill(p.log_bg)
-            .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                if turns.is_empty() {
-                    ui.label(
-                        RichText::new(
-                            "Ask about anything on your screen — the conversation shows up here.",
-                        )
-                        .size(13.0)
-                        .color(p.muted),
-                    );
-                    return;
-                }
-                ScrollArea::vertical()
-                    .id_salt("sikadive_conversation")
-                    .max_height(CONVERSATION_MAX_HEIGHT)
-                    .stick_to_bottom(true)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        for (mine, text) in &turns {
-                            let layout = if *mine {
-                                Layout::right_to_left(Align::TOP)
-                            } else {
-                                Layout::left_to_right(Align::TOP)
-                            };
-                            ui.with_layout(layout, |ui| {
-                                Frame::new()
-                                    .fill(if *mine { p.surface } else { p.accent_bg })
-                                    .corner_radius(CornerRadius::same(12))
-                                    .inner_margin(Margin::symmetric(12, 8))
-                                    .show(ui, |ui| {
-                                        ui.set_max_width(bubble_width);
-                                        ui.add(
-                                            egui::Label::new(
-                                                RichText::new(text.as_str())
-                                                    .size(13.5)
-                                                    .color(p.text),
-                                            )
-                                            .wrap(),
-                                        );
-                                    });
-                            });
-                            ui.add_space(6.0);
-                        }
-                    });
-            });
-    }
-
-    /// SikaDive (Option B): Codex usage from the last account check, drawn right to left
-    /// ("Codex ▬▬▬ 25%") inside a right-to-left row.
-    fn usage_meter_ui(&self, ui: &mut egui::Ui) {
-        let p = self.palette;
-        let Some(report) = self.state.diagnostics.report.as_ref() else {
-            return;
-        };
-        let Some(used) = report.account.used_percent else {
-            return;
-        };
-        let limit = report.account.limit_reached == Some(true);
-        let fill = if limit {
-            p.red
-        } else if used >= 80 {
-            p.amber
-        } else {
-            p.accent
-        };
-        ui.add_space(6.0);
-        ui.label(RichText::new(format!("{used}%")).size(11.5).color(p.text));
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(64.0, 6.0), Sense::hover());
-        ui.painter().rect_filled(rect, 3.0, p.surface);
-        let mut done = rect;
-        done.set_width(rect.width() * (used.min(100) as f32) / 100.0);
-        ui.painter().rect_filled(done, 3.0, fill);
-        let plan = report.account.plan_type.as_deref().unwrap_or("account");
-        ui.label(RichText::new("Codex").size(11.5).color(p.muted))
-            .on_hover_text(format!(
-                "Codex usage on your {plan} plan{}",
-                if limit { " — limit reached" } else { "" }
-            ));
     }
 
     fn context_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -4712,20 +4425,20 @@ impl BarApp {
         Frame::new()
             .fill(p.log_bg)
             .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 8))
+            .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
+            .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Session context")
+                        RichText::new("Instructions for this session")
                             .size(12.0)
                             .strong()
                             .color(p.text),
                     );
                     ui.label(
-                        RichText::new("Transient — not saved to config.toml")
+                        RichText::new("Temporary — not saved to your settings")
                             .size(11.0)
                             .color(p.muted),
                     );
@@ -4873,8 +4586,8 @@ impl BarApp {
         Frame::new()
             .fill(p.log_bg)
             .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 8))
+            .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
+            .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
 
@@ -4932,7 +4645,8 @@ impl BarApp {
 
                 ScrollArea::vertical()
                     .id_salt("log_scroll")
-                    .max_height(LOG_HEIGHT)
+                    // Option H: the Activity log grows to end level with the rail.
+                    .max_height(LOG_HEIGHT + self.section_fill)
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
@@ -5006,95 +4720,89 @@ impl BarApp {
         let mut trigger_refresh_monitors = false;
         let mut refresh_audio = false;
 
-        Frame::new()
-            .fill(p.log_bg)
-            .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+        // SikaDive: the advanced editor is a kit card like the groups above it, and holds only
+        // what those groups do not already offer.
+        kit::card(ui, &p, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(kit::GAP, 8.0);
 
-                // Tab bar + Reload + Save status
-                ui.horizontal(|ui| {
-                    let actions_label = format!("Actions ({})", self.state.settings.actions.len());
-                    let tabs = [
-                        (SettingsTab::General, "General"),
-                        (SettingsTab::Account, "Account"),
-                        (SettingsTab::Audio, "Audio"),
-                        (SettingsTab::Wake, "Wake"),
-                        (SettingsTab::Actions, actions_label.as_str()),
-                        (SettingsTab::Planner, "Planner"),
-                        (SettingsTab::Diagnostics, "Diagnostics"),
-                    ];
-                    for (tab, label) in tabs {
-                        let active = self.state.settings.tab == tab;
-                        let tint = if active {
-                            p.accent_tint()
-                        } else {
-                            p.ghost_tint()
-                        };
-                        if button(ui, label, tint, Lead::None, true, ButtonSpec::GHOST).clicked() {
-                            self.state.settings.tab = tab;
-                        }
+            // Tabs. Account has its own section in the rail (Option H).
+            ui.horizontal_wrapped(|ui| {
+                let actions_label = format!("Actions ({})", self.state.settings.actions.len());
+                let tabs = [
+                    (SettingsTab::General, "General"),
+                    (SettingsTab::Audio, "Audio"),
+                    (SettingsTab::Wake, "Wake word"),
+                    (SettingsTab::Actions, actions_label.as_str()),
+                    (SettingsTab::Planner, "Planner"),
+                    (SettingsTab::Diagnostics, "Checks"),
+                ];
+                for (tab, label) in tabs {
+                    let active = self.state.settings.tab == tab;
+                    let tint = if active {
+                        p.accent_tint()
+                    } else {
+                        p.ghost_tint()
+                    };
+                    if button(ui, label, tint, Lead::None, true, kit::CONTROL).clicked() {
+                        self.state.settings.tab = tab;
                     }
+                }
+            });
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self.state.settings.tab == SettingsTab::Diagnostics {
-                            if self.state.diagnostics.running {
-                                ui.label(RichText::new("Checking…").size(11.0).color(p.amber));
-                            } else if let Some(report) = &self.state.diagnostics.report {
-                                let counts = report.counts();
-                                let (summary, color) = if counts.error > 0 {
-                                    (
-                                        format!(
-                                            "{} error{}",
-                                            counts.error,
-                                            if counts.error == 1 { "" } else { "s" }
-                                        ),
-                                        p.red_text,
-                                    )
-                                } else if counts.warn > 0 {
-                                    (
-                                        format!(
-                                            "{} warning{}",
-                                            counts.warn,
-                                            if counts.warn == 1 { "" } else { "s" }
-                                        ),
-                                        p.amber,
-                                    )
-                                } else {
-                                    ("All checks OK".into(), p.ok)
-                                };
-                                ui.label(RichText::new(summary).size(11.0).color(color));
-                            }
-                        } else {
-                            let reload = button(
-                                ui,
-                                "Reload",
-                                p.ghost_tint(),
-                                Lead::None,
-                                true,
-                                ButtonSpec::GHOST,
-                            )
-                            .on_hover_text("Reload settings from disk");
-                            if reload.clicked() {
-                                trigger_reload = true;
-                            }
-
-                            let (status_text, status_color) = match &self.state.settings.status {
-                                SaveStatus::Clean => ("Auto-save on", p.faint),
-                                SaveStatus::Pending => ("Saving…", p.amber),
-                                SaveStatus::Saved => ("Saved", p.accent),
-                                SaveStatus::Error(_) => ("Not saved", p.red_text),
+            // Where the settings are kept, whether they are saved, and Reload.
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.state.settings.tab == SettingsTab::Diagnostics {
+                        if self.state.diagnostics.running {
+                            ui.label(RichText::new("Checking…").size(11.0).color(p.amber));
+                        } else if let Some(report) = &self.state.diagnostics.report {
+                            let counts = report.counts();
+                            let (summary, color) = if counts.error > 0 {
+                                (
+                                    format!(
+                                        "{} error{}",
+                                        counts.error,
+                                        if counts.error == 1 { "" } else { "s" }
+                                    ),
+                                    p.red_text,
+                                )
+                            } else if counts.warn > 0 {
+                                (
+                                    format!(
+                                        "{} warning{}",
+                                        counts.warn,
+                                        if counts.warn == 1 { "" } else { "s" }
+                                    ),
+                                    p.amber,
+                                )
+                            } else {
+                                ("All checks OK".into(), p.ok)
                             };
-                            ui.label(RichText::new(status_text).size(11.0).color(status_color));
+                            ui.label(RichText::new(summary).size(11.0).color(color));
                         }
-                    });
-                });
-
-                // Config file path & inline error banner (shown for config tabs)
-                if self.state.settings.tab != SettingsTab::Diagnostics {
-                    if let Some(path) = &self.state.settings.path {
+                    } else {
+                        if kit::tool_button(ui, &p, "Reload", true)
+                            .on_hover_text("Read the settings file again")
+                            .clicked()
+                        {
+                            trigger_reload = true;
+                        }
+                        let (status_text, status_color) = match &self.state.settings.status {
+                            SaveStatus::Clean => ("Saves automatically", p.faint),
+                            SaveStatus::Pending => ("Saving…", p.amber),
+                            SaveStatus::Saved => ("Saved", p.accent),
+                            SaveStatus::Error(_) => ("Not saved", p.red_text),
+                        };
+                        ui.label(
+                            RichText::new(status_text)
+                                .size(kit::CAPTION)
+                                .color(status_color),
+                        );
+                    }
+                    // The settings file, on the left of the same line.
+                    if self.state.settings.tab != SettingsTab::Diagnostics
+                        && let Some(path) = &self.state.settings.path
+                    {
                         let short = display_path(path);
                         let note = match &self.state.settings.loaded_from {
                             Some(loaded) if loaded != path => {
@@ -5105,86 +4813,94 @@ impl BarApp {
                             }
                             _ => short,
                         };
-                        ui.label(RichText::new(note).size(11.0).color(p.muted))
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(note).size(kit::CAPTION).color(p.muted),
+                                )
+                                .truncate(),
+                            )
                             .on_hover_text(path.display().to_string());
+                        });
                     }
-                    let cli_overrides = self.state.base_opts.cli_config_override_flags();
-                    if !cli_overrides.is_empty() {
-                        let list = cli_overrides.join(", ");
-                        ui.label(
-                            RichText::new(format!(
-                                "This run uses command-line overrides ({list})."
-                            ))
-                            .size(11.0)
-                            .color(p.amber),
-                        );
-                    }
-                    if let SaveStatus::Error(err) = &self.state.settings.status {
-                        ui.label(RichText::new(err).size(11.5).color(p.red_text));
-                    }
-                }
-
-                let (sep, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(sep, 0.0, p.border);
-
-                ScrollArea::vertical()
-                    .id_salt("settings_scroll")
-                    .max_height(SETTINGS_HEIGHT)
-                    .min_scrolled_height(SETTINGS_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 7.0);
-                        match self.state.settings.tab {
-                            SettingsTab::General => {
-                                #[cfg(target_os = "linux")]
-                                if self.state.compositor == Compositor::X11 {
-                                    self.reply_settings(ui);
-                                }
-                                self.settings_general_tab(
-                                    ui,
-                                    &p,
-                                    &mut save_immediate,
-                                    &mut mark_debounced,
-                                    &mut trigger_refresh_monitors,
-                                );
-                            }
-                            SettingsTab::Account => {
-                                self.settings_account_tab(ui, &p);
-                            }
-                            SettingsTab::Audio => {
-                                self.settings_audio_tab(
-                                    ui,
-                                    &p,
-                                    &mut save_immediate,
-                                    &mut refresh_audio,
-                                );
-                            }
-                            SettingsTab::Wake => {
-                                self.settings_wake_tab(
-                                    ui,
-                                    &p,
-                                    &mut save_immediate,
-                                    &mut mark_debounced,
-                                );
-                            }
-                            SettingsTab::Actions => {
-                                self.settings_actions_tab(ui, &p, &mut save_immediate);
-                            }
-                            SettingsTab::Planner => {
-                                self.settings_planner_tab(
-                                    ui,
-                                    &p,
-                                    &mut save_immediate,
-                                    &mut mark_debounced,
-                                );
-                            }
-                            SettingsTab::Diagnostics => {
-                                self.settings_diagnostics_tab(ui, ctx, &p, now);
-                            }
-                        }
-                    });
+                });
             });
+
+            // Command-line overrides and save errors (shown for config tabs).
+            if self.state.settings.tab != SettingsTab::Diagnostics {
+                let cli_overrides = self.state.base_opts.cli_config_override_flags();
+                if !cli_overrides.is_empty() {
+                    let list = cli_overrides.join(", ");
+                    kit::notice(
+                        ui,
+                        &p,
+                        &format!("This run uses command-line overrides ({list})."),
+                    );
+                }
+                if let SaveStatus::Error(err) = &self.state.settings.status {
+                    ui.label(RichText::new(err).size(kit::CAPTION).color(p.red_text));
+                }
+            }
+
+            kit::divider(ui, &p);
+
+            ScrollArea::vertical()
+                .id_salt("settings_scroll")
+                .max_height(SETTINGS_HEIGHT)
+                .min_scrolled_height(SETTINGS_HEIGHT)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 7.0);
+                    match self.state.settings.tab {
+                        SettingsTab::General => {
+                            #[cfg(target_os = "linux")]
+                            if self.state.compositor == Compositor::X11 {
+                                self.reply_settings(ui);
+                            }
+                            self.settings_general_tab(
+                                ui,
+                                &p,
+                                &mut save_immediate,
+                                &mut mark_debounced,
+                                &mut trigger_refresh_monitors,
+                            );
+                        }
+                        SettingsTab::Account => {
+                            self.settings_account_tab(ui, &p);
+                        }
+                        SettingsTab::Audio => {
+                            self.settings_audio_tab(
+                                ui,
+                                &p,
+                                &mut save_immediate,
+                                &mut refresh_audio,
+                            );
+                        }
+                        SettingsTab::Wake => {
+                            self.settings_wake_tab(
+                                ui,
+                                &p,
+                                &mut save_immediate,
+                                &mut mark_debounced,
+                            );
+                        }
+                        SettingsTab::Actions => {
+                            self.settings_actions_tab(ui, &p, &mut save_immediate);
+                        }
+                        SettingsTab::Planner => {
+                            self.settings_planner_tab(
+                                ui,
+                                &p,
+                                &mut save_immediate,
+                                &mut mark_debounced,
+                            );
+                        }
+                        SettingsTab::Diagnostics => {
+                            self.settings_diagnostics_tab(ui, ctx, &p, now);
+                        }
+                    }
+                });
+        });
 
         if trigger_refresh_monitors {
             self.dispatch(BarAction::RefreshMonitors);
@@ -5214,16 +4930,28 @@ impl BarApp {
         mark_debounced: &mut bool,
         trigger_refresh_monitors: &mut bool,
     ) {
+        // SikaDive: only what the plain-language groups above do not already offer. Text size,
+        // theme, drawing, auto-connect and the tray switch live there and are not repeated.
         let typewriter_supported = self.state.typewriter_supported();
         let is_windows_mode = self.state.base_opts.mode == Mode::Windows;
         let windows_monitors = self.state.windows_monitors.clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Bar").size(12.0).color(p.muted));
-            if let Some(on_top) = &mut self.keep_on_top
-                && toggle_chip(ui, p, on_top, "Keep on top", true, false)
-                    .on_hover_text("Keep the bar above other windows until you quit")
-                    .clicked()
-            {
+        let compositor = self.state.compositor;
+        let can_save = !self.state.is_active();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut top = true;
+        let mut first = || std::mem::replace(&mut top, false);
+
+        if let Some(on_top) = &mut self.keep_on_top {
+            let mut changed = false;
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Keep on top",
+                "Stay above other windows until you quit.",
+                |ui| changed = kit::switch(ui, p, on_top, "Keep on top").changed(),
+            );
+            if changed {
                 let level = if *on_top {
                     egui::WindowLevel::AlwaysOnTop
                 } else {
@@ -5232,270 +4960,206 @@ impl BarApp {
                 ui.ctx()
                     .send_viewport_cmd(ViewportCommand::WindowLevel(level));
             }
-            let can_save = !self.state.is_active();
-            let save_tint = if can_save {
-                p.off_tint()
+        }
+
+        let mut save_defaults = false;
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Session options",
+            if can_save {
+                "Remember what is chosen in Ask now — screen, microphone, wake word and drawing — for next time."
             } else {
-                p.disabled(p.off_tint())
-            };
-            let save_hint = if can_save {
-                "Remember the current monitor selection, Mic, Wake and Overlay for future runs"
-            } else {
-                "Disconnect before saving the current bar controls"
-            };
-            if button(
-                ui,
-                "Save bar defaults",
-                save_tint,
-                Lead::None,
-                can_save,
-                ButtonSpec::CHIP,
-            )
-            .on_hover_text(save_hint)
-            .clicked()
-                && let Some(cfg) = self.state.save_bar_defaults()
-            {
-                self.apply_saved_config(ui.ctx(), &cfg);
-            }
-        });
+                "Disconnect first to save what is chosen in Ask."
+            },
+            |ui| save_defaults = kit::tool_button(ui, p, "Save as default", can_save).clicked(),
+        );
+        if save_defaults && let Some(cfg) = self.state.save_bar_defaults() {
+            self.apply_saved_config(ui.ctx(), &cfg);
+        }
         let s = &mut self.state.settings;
 
-        // UI size (SikaDive): scales text, controls and the window together.
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("UI size").size(12.0).color(p.muted));
-            for percent in crate::config::UI_SCALES {
-                let tint = if s.ui_scale == percent {
-                    p.accent_tint()
-                } else {
-                    p.off_tint()
-                };
-                let label = format!("{percent}%");
-                if button(ui, &label, tint, Lead::None, true, ButtonSpec::CHIP).clicked()
-                    && s.ui_scale != percent
-                {
-                    s.ui_scale = percent;
-                    *save_immediate = true;
-                }
-            }
-        });
-
-        // Theme + Reasoning effort
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Theme").size(12.0).color(p.muted));
-            for (theme, label) in [(BarTheme::Light, "Light"), (BarTheme::Dark, "Dark")] {
-                let tint = if s.bar_theme == theme {
-                    p.accent_tint()
-                } else {
-                    p.off_tint()
-                };
-                if button(ui, label, tint, Lead::None, true, ButtonSpec::CHIP).clicked()
-                    && s.bar_theme != theme
-                {
-                    s.bar_theme = theme;
-                    *save_immediate = true;
-                }
-            }
-
-            ui.add_space(10.0);
-            ui.label(RichText::new("Reasoning").size(12.0).color(p.muted));
-            for &effort in REASONING_EFFORTS {
-                let tint = if s.reasoning_effort == effort {
-                    p.accent_tint()
-                } else {
-                    p.off_tint()
-                };
-                if button(ui, effort, tint, Lead::None, true, ButtonSpec::CHIP).clicked()
-                    && s.reasoning_effort != effort
-                {
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Thinking effort",
+            "Higher is more careful but slower, and uses more of your quota.",
+            |ui| {
+                let options: Vec<(&str, &str)> = REASONING_EFFORTS
+                    .iter()
+                    .map(|&effort| (effort, effort))
+                    .collect();
+                let mut effort = s.reasoning_effort.as_str();
+                if kit::choice(ui, p, &mut effort, &options) {
                     s.reasoning_effort = effort.to_owned();
                     *save_immediate = true;
                 }
-            }
-        });
+            },
+        );
 
-        // FPS + Timeout
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Capture FPS").size(12.0).color(p.muted));
-            let fps_resp = ui.add(
-                egui::Slider::new(&mut s.fps, 1.0..=30.0)
-                    .step_by(0.5)
-                    .clamping(egui::SliderClamping::Edits)
-                    .suffix(" fps"),
-            );
-            if fps_resp.drag_stopped() || (fps_resp.changed() && !fps_resp.dragged()) {
-                *save_immediate = true;
-            } else if fps_resp.changed() {
-                *mark_debounced = true;
-            }
-
-            ui.add_space(10.0);
-            ui.label(RichText::new("Timeout (s)").size(12.0).color(p.muted));
-            let timeout_resp = ui
-                .add_sized(
-                    Vec2::new(86.0, 24.0),
-                    TextEdit::singleline(&mut s.timeout_text)
-                        .font(FontId::proportional(12.5))
-                        .hint_text(RichText::new("Unlimited").color(p.faint)),
-                )
-                .on_hover_text("Optional session limit in seconds; leave blank for unlimited");
-            if timeout_resp.changed() {
-                *mark_debounced = true;
-            }
-            if timeout_resp.lost_focus() && s.dirty_since.is_some() {
-                *save_immediate = true;
-            }
-        });
-
-        // Defaults row
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Defaults").size(12.0).color(p.muted));
-            if toggle_chip(ui, p, &mut s.auto_connect, "Auto-connect", true, false)
-                .on_hover_text("Connect immediately when the control bar opens")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            if toggle_chip(ui, p, &mut s.overlay, "Overlay", true, false)
-                .on_hover_text("Enable click-through desktop ink overlay by default")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            if toggle_chip(ui, p, &mut s.close_to_tray, "Close to tray", true, false)
-                .on_hover_text(
-                    "Hide the bar to the system tray instead of quitting when closing (useful with wake-word listening)",
-                )
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            if cfg!(target_os = "linux")
-                && toggle_chip(
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Screen updates",
+            "Pictures of your screen sent each second. Fewer uses less internet.",
+            |ui| {
+                let fps = kit::slider(
                     ui,
                     p,
-                    &mut s.hyprland_bindings,
-                    "Hyprland shortcuts",
-                    true,
-                    false,
-                )
-                .on_hover_text("Share described Hyprland Super shortcuts in session context")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-        });
+                    egui::Slider::new(&mut s.fps, 1.0..=30.0)
+                        .step_by(0.5)
+                        .clamping(egui::SliderClamping::Edits)
+                        .suffix(" fps"),
+                );
+                if fps.drag_stopped() || (fps.changed() && !fps.dragged()) {
+                    *save_immediate = true;
+                } else if fps.changed() {
+                    *mark_debounced = true;
+                }
+            },
+        );
+
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Session time limit",
+            "Seconds until a session ends by itself. Leave empty for no limit.",
+            |ui| {
+                let limit = ui.add_sized(
+                    Vec2::new(96.0, kit::CONTROL_HEIGHT - 4.0),
+                    TextEdit::singleline(&mut s.timeout_text)
+                        .font(FontId::proportional(kit::LABEL))
+                        .hint_text(RichText::new("No limit").color(p.faint)),
+                );
+                if limit.changed() {
+                    *mark_debounced = true;
+                }
+                if limit.lost_focus() && s.dirty_since.is_some() {
+                    *save_immediate = true;
+                }
+            },
+        );
+
+        if compositor == Compositor::Hyprland {
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Share your shortcuts",
+                "Tell SikaDive about the Super shortcuts described in your Hyprland config.",
+                |ui| {
+                    *save_immediate |=
+                        kit::switch(ui, p, &mut s.hyprland_bindings, "Share your shortcuts")
+                            .changed();
+                },
+            );
+        }
 
         if typewriter_supported {
-            ui.horizontal_wrapped(|ui| {
+            let hint = if s.overlay {
+                "Reveal answer text one character at a time."
+            } else {
+                "Turn on “Draw answers on screen” above to see answers at all."
+            };
+            kit::row(ui, p, first(), "Typewriter effect", hint, |ui| {
                 let mut enabled = s.typewriter.unwrap_or(false);
-                if toggle_chip(ui, p, &mut enabled, "Typewriter animation", true, false)
-                    .on_hover_text(
-                        "Reveal reply text progressively on Wayland layer-shell overlays",
-                    )
-                    .clicked()
-                {
+                if kit::switch(ui, p, &mut enabled, "Typewriter effect").changed() {
                     s.typewriter = Some(enabled);
                     *save_immediate = true;
                 }
-                let (hint, color) = if !s.overlay {
-                    ("Enable Overlay to see replies.", p.amber)
-                } else {
-                    ("Show reply text one character at a time.", p.muted)
-                };
-                ui.label(RichText::new(hint).size(11.5).color(color));
             });
         }
 
+        // Only the desktops that hand out control through a portal have a choice here.
         #[cfg(target_os = "linux")]
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Portal input").size(12.0).color(p.muted));
-            for (mode, label, hint) in [
-                (
-                    PortalInputMode::Auto,
-                    "auto",
-                    "Prefer EIS (libei) and reopen for D-Bus if EIS is unusable",
-                ),
-                (
-                    PortalInputMode::Eis,
-                    "eis",
-                    "Require EIS (libei) on GNOME/KDE",
-                ),
-                (
-                    PortalInputMode::Dbus,
-                    "dbus",
-                    "Use RemoteDesktop D-Bus input directly without EIS",
-                ),
-            ] {
-                let tint = if s.portal_input == mode {
-                    p.accent_tint()
-                } else {
-                    p.off_tint()
-                };
-                if button(ui, label, tint, Lead::None, true, ButtonSpec::CHIP)
-                    .on_hover_text(hint)
-                    .clicked()
-                    && s.portal_input != mode
-                {
-                    s.portal_input = mode;
-                    *save_immediate = true;
-                }
-            }
-        });
+        if matches!(
+            compositor,
+            Compositor::GnomeWayland
+                | Compositor::KdeWayland
+                | Compositor::GenericWayland
+                | Compositor::None
+        ) {
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Remote control method",
+                "How clicks and keys reach your apps. Auto suits almost everyone.",
+                |ui| {
+                    *save_immediate |= kit::choice(
+                        ui,
+                        p,
+                        &mut s.portal_input,
+                        &[
+                            (PortalInputMode::Auto, "Auto"),
+                            (PortalInputMode::Eis, "EIS"),
+                            (PortalInputMode::Dbus, "D-Bus"),
+                        ],
+                    );
+                },
+            );
+        }
 
         #[cfg(target_os = "linux")]
-        if self.state.compositor == Compositor::X11 {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Default X11 display")
-                        .size(12.)
-                        .color(p.muted),
-                );
-                *save_immediate |= x11::selector(
-                    ui,
-                    "x11_default_target",
-                    &self.state.outputs,
-                    &mut s.monitors,
-                );
-            });
-        } else if !is_windows_mode {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Hyprland/Umbriel monitors")
-                        .size(12.0)
-                        .color(p.muted),
-                );
-                for (mode, label, hint) in [
-                    (
-                        Monitors::Focused,
-                        "focused",
-                        "Share the monitor focused when the session starts",
-                    ),
-                    (
-                        Monitors::All,
-                        "all",
-                        "Share every active monitor as one image in its layout",
-                    ),
-                ] {
-                    let tint = if s.monitors == mode {
-                        p.accent_tint()
-                    } else {
-                        p.off_tint()
-                    };
-                    if button(ui, label, tint, Lead::None, true, ButtonSpec::CHIP)
-                        .on_hover_text(hint)
-                        .clicked()
-                        && s.monitors != mode
-                    {
-                        s.monitors = mode;
-                        *save_immediate = true;
+        if compositor == Compositor::X11 {
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Screen to share",
+                "The display a new session shares.",
+                |ui| {
+                    *save_immediate |= x11::selector(
+                        ui,
+                        "x11_default_target",
+                        &self.state.outputs,
+                        &mut s.monitors,
+                    );
+                },
+            );
+        }
+        if matches!(compositor, Compositor::Hyprland | Compositor::Umbriel) {
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Screens to share",
+                "Focused shares the screen you are on when a session starts; All shares every screen as one picture.",
+                |ui| {
+                    // Right to left, so the last option is added first.
+                    for (mode, label) in [(Monitors::All, "All"), (Monitors::Focused, "Focused")] {
+                        let tint = if s.monitors == mode {
+                            p.accent_tint()
+                        } else {
+                            p.off_tint()
+                        };
+                        if button(ui, label, tint, Lead::None, true, kit::CONTROL).clicked()
+                            && s.monitors != mode
+                        {
+                            s.monitors = mode;
+                            *save_immediate = true;
+                        }
                     }
-                }
-            });
+                },
+            );
         }
 
         if cfg!(windows) || is_windows_mode {
+            if !first() {
+                kit::divider(ui, p);
+            }
+            ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Windows monitors").size(12.0).color(p.muted));
+                ui.spacing_mut().item_spacing = Vec2::splat(kit::GAP);
+                ui.label(
+                    RichText::new("Screens to share")
+                        .size(kit::BODY)
+                        .color(p.text),
+                );
                 let primary_active = s.monitors.is_primary_or_focused();
                 let primary_tint = if primary_active {
                     p.accent_tint()
@@ -5588,20 +5252,29 @@ impl BarApp {
             let _ = (&windows_monitors, &trigger_refresh_monitors);
         }
 
-        // Default session context
+        // Standing instructions (the default session context).
+        if !first() {
+            kit::divider(ui, p);
+        }
+        ui.add_space(8.0);
         ui.label(
-            RichText::new("Default session context")
-                .size(12.0)
+            RichText::new("Standing instructions")
+                .size(kit::BODY)
+                .color(p.text),
+        );
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("Sent with every session — for example “Answer in Arabic” or “Ask before closing windows”.")
+                .size(kit::CAPTION)
                 .color(p.muted),
         );
+        ui.add_space(6.0);
         let ctx_resp = ui.add(
             TextEdit::multiline(&mut s.context)
-                .font(FontId::proportional(12.5))
+                .font(FontId::proportional(kit::LABEL))
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
-                .hint_text(
-                    RichText::new("Extra instructions sent with every session…").color(p.faint),
-                ),
+                .hint_text(RichText::new("Nothing extra").color(p.faint)),
         );
         if ctx_resp.changed() {
             *mark_debounced = true;
@@ -5837,58 +5510,61 @@ impl BarApp {
         let s = &mut self.state.settings;
         let audio_devices = &self.state.audio_devices;
         let loading_devices = self.state.audio_devices_loading;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Audio defaults").size(12.0).color(p.muted));
-            if toggle_chip(ui, p, &mut s.mic, "Mic", true, false)
-                .on_hover_text("Enable microphone by default on Connect")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            if cfg!(any(target_os = "linux", windows))
-                && toggle_chip(ui, p, &mut s.system_audio, "System audio", true, false)
-                    .on_hover_text("Share desktop playback by default on Connect or Wake")
-                    .clicked()
-            {
-                *save_immediate = true;
-            }
-            if toggle_chip(ui, p, &mut s.play_audio, "Play audio", true, false)
-                .on_hover_text("Play incoming WebRTC audio through the selected speaker")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            if toggle_chip(ui, p, &mut s.speak_labels, "Speak labels", true, false)
-                .on_hover_text("Read ink labels locally (eSpeak NG on Linux, SAPI on Windows)")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-        });
-
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Audio devices").size(12.0).color(p.muted));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // SikaDive: the microphone and "Speak replies aloud" switches are in the Voice group
+        // above; this tab keeps what is not offered there.
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut top = true;
+        let mut first = || std::mem::replace(&mut top, false);
+        if cfg!(any(target_os = "linux", windows)) {
+            kit::row(
+                ui,
+                p,
+                first(),
+                "Share computer audio",
+                "Also send what this computer plays — music, calls, notifications — from the start of each session.",
+                |ui| {
+                    *save_immediate |=
+                        kit::switch(ui, p, &mut s.system_audio, "Share computer audio").changed();
+                },
+            );
+        }
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Read answers with a local voice",
+            "Speak on-screen answers with this computer's own voice (eSpeak NG on Linux, SAPI on Windows).",
+            |ui| {
+                *save_immediate |= kit::switch(
+                    ui,
+                    p,
+                    &mut s.speak_labels,
+                    "Read answers with a local voice",
+                )
+                .changed();
+            },
+        );
+        kit::row(
+            ui,
+            p,
+            first(),
+            "Devices",
+            "Which microphone and speaker SikaDive uses. A new microphone applies from the next session.",
+            |ui| {
                 let label = if loading_devices {
                     "Refreshing…"
                 } else {
                     "Refresh"
                 };
-                if button(
-                    ui,
-                    label,
-                    p.ghost_tint(),
-                    Lead::None,
-                    !loading_devices,
-                    ButtonSpec::GHOST,
-                )
-                .on_hover_text("Re-scan available microphones and speakers")
-                .clicked()
+                if kit::tool_button(ui, p, label, !loading_devices)
+                    .on_hover_text("Look again for microphones and speakers")
+                    .clicked()
                 {
                     *refresh_audio = true;
                 }
-            });
-        });
+            },
+        );
+        ui.spacing_mut().item_spacing.y = 8.0;
 
         let combo_width = (ui.available_width() - 96.0).max(200.0);
         if audio_device_picker(
@@ -5915,37 +5591,25 @@ impl BarApp {
         }
 
         if let Some(warning) = &audio_devices.warning {
-            ui.label(RichText::new(warning).size(11.5).color(p.amber));
+            kit::notice(ui, p, warning);
         }
-
-        ui.label(
-            RichText::new(
-                "Changes save immediately to config.toml. Microphone changes restart wake-word listening and apply on the next connection.",
-            )
-            .size(11.5)
-            .color(p.muted),
-        );
 
         #[cfg(not(windows))]
         {
             if (s.mic || s.system_audio || s.play_audio || s.speak_labels)
                 && crate::options::executable("pacat").is_none()
             {
-                ui.label(
-                    RichText::new(
-                        "Warning: pacat was not found on PATH (required for Linux audio).",
-                    )
-                    .size(11.5)
-                    .color(p.amber),
+                kit::notice(
+                    ui,
+                    p,
+                    "Sound needs the “pacat” tool, which was not found on this computer.",
                 );
             }
             if s.speak_labels && crate::options::executable("espeak-ng").is_none() {
-                ui.label(
-                    RichText::new(
-                        "Warning: espeak-ng was not found on PATH (required for Speak labels).",
-                    )
-                    .size(11.5)
-                    .color(p.amber),
+                kit::notice(
+                    ui,
+                    p,
+                    "The local voice needs “espeak-ng”, which was not found on this computer.",
                 );
             }
         }
@@ -5958,45 +5622,47 @@ impl BarApp {
         save_immediate: &mut bool,
         mark_debounced: &mut bool,
     ) {
+        // SikaDive: the wake word itself is switched on in the Voice group above; this tab
+        // tunes it.
         let s = &mut self.state.settings;
-        ui.horizontal(|ui| {
-            if toggle_chip(
-                ui,
-                p,
-                &mut s.wake_enabled,
-                "Enabled by default",
-                true,
-                false,
-            )
-            .on_hover_text("Start the offline wake-word listener automatically")
-            .clicked()
-            {
-                *save_immediate = true;
-            }
-            if toggle_chip(ui, p, &mut s.wake_chimes, "Audio chimes", true, false)
-                .on_hover_text("Play local chimes when wake/stop phrases trigger")
-                .clicked()
-            {
-                *save_immediate = true;
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Threshold").size(12.0).color(p.muted));
-            let thr_resp = ui.add(
-                egui::Slider::new(&mut s.wake_threshold, 0.05..=0.95)
-                    .step_by(0.01)
-                    .clamping(egui::SliderClamping::Edits),
-            );
-            if thr_resp.drag_stopped() || (thr_resp.changed() && !thr_resp.dragged()) {
-                *save_immediate = true;
-            } else if thr_resp.changed() {
-                *mark_debounced = true;
-            }
-        });
+        ui.spacing_mut().item_spacing.y = 0.0;
+        kit::row(
+            ui,
+            p,
+            true,
+            "Chimes",
+            "Play a short sound when the wake or stop phrase is heard.",
+            |ui| *save_immediate |= kit::switch(ui, p, &mut s.wake_chimes, "Chimes").changed(),
+        );
+        kit::row(
+            ui,
+            p,
+            false,
+            "Sensitivity",
+            "Lower hears the phrase more easily, but is also set off by mistake more often.",
+            |ui| {
+                let threshold = kit::slider(
+                    ui,
+                    p,
+                    egui::Slider::new(&mut s.wake_threshold, 0.05..=0.95)
+                        .step_by(0.01)
+                        .clamping(egui::SliderClamping::Edits),
+                );
+                if threshold.drag_stopped() || (threshold.changed() && !threshold.dragged()) {
+                    *save_immediate = true;
+                } else if threshold.changed() {
+                    *mark_debounced = true;
+                }
+            },
+        );
+        kit::divider(ui, p);
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
 
         ui.columns(2, |cols| {
             cols[0].label(
                 RichText::new("Start phrases (one per line)")
-                    .size(11.5)
+                    .size(kit::CAPTION)
                     .color(p.muted),
             );
             let start_resp = cols[0].add(
@@ -6015,7 +5681,7 @@ impl BarApp {
 
             cols[1].label(
                 RichText::new("Stop phrases (one per line)")
-                    .size(11.5)
+                    .size(kit::CAPTION)
                     .color(p.muted),
             );
             let stop_resp = cols[1].add(
@@ -6033,21 +5699,24 @@ impl BarApp {
             }
         });
 
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Model dir").size(12.0).color(p.muted));
-            let dir_resp = ui.add_sized(
-                Vec2::new(ui.available_width(), 24.0),
-                TextEdit::singleline(&mut s.wake_model_dir)
-                    .font(FontId::proportional(12.0))
-                    .hint_text(RichText::new("Default offline model cache").color(p.faint)),
-            );
-            if dir_resp.changed() {
-                *mark_debounced = true;
-            }
-            if dir_resp.lost_focus() && s.dirty_since.is_some() {
-                *save_immediate = true;
-            }
-        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Listening model folder (leave empty for the default)")
+                .size(kit::CAPTION)
+                .color(p.muted),
+        );
+        let dir_resp = ui.add_sized(
+            Vec2::new(ui.available_width(), kit::CONTROL_HEIGHT - 4.0),
+            TextEdit::singleline(&mut s.wake_model_dir)
+                .font(FontId::proportional(kit::LABEL))
+                .hint_text(RichText::new("Default").color(p.faint)),
+        );
+        if dir_resp.changed() {
+            *mark_debounced = true;
+        }
+        if dir_resp.lost_focus() && s.dirty_since.is_some() {
+            *save_immediate = true;
+        }
     }
 
     fn settings_actions_tab(&mut self, ui: &mut egui::Ui, p: &Palette, save_immediate: &mut bool) {
@@ -6449,7 +6118,8 @@ impl Palette {
         red: Color32::from_rgb(217, 45, 45),
         red_text: Color32::from_rgb(186, 32, 32),
         err_bg: Color32::from_rgb(253, 228, 228),
-        log_bg: Color32::from_rgb(239, 244, 250),
+        // Cards and panes: the same warm paper family as the panel, not a blue tint.
+        log_bg: Color32::from_rgb(241, 239, 233),
     };
 
     const DARK: Self = Self {
@@ -6472,7 +6142,8 @@ impl Palette {
         red: Color32::from_rgb(214, 58, 58),
         red_text: Color32::from_rgb(255, 140, 140),
         err_bg: Color32::from_rgb(72, 24, 24),
-        log_bg: Color32::from_rgb(12, 16, 24),
+        // Cards and panes: the same green-black family as the panel, not a blue tint.
+        log_bg: Color32::from_rgb(13, 16, 15),
     };
 
     fn for_theme(theme: BarTheme) -> Self {
@@ -6621,13 +6292,17 @@ struct ButtonSpec {
     radius: u8,
 }
 
+// SikaDive design system: every control shares one corner radius (`kit::CONTROL_RADIUS`);
+// only the sizes differ by role. The dashboard's own components live in `bar/kit.rs`.
 impl ButtonSpec {
+    // SikaDive: every text control shares the kit's height, corner and label size, so the
+    // older panes (planner, actions, account, checks) match the rest of the dashboard.
     const ACTION: Self = Self {
-        font: 12.5,
-        height: 26.0,
+        font: kit::LABEL,
+        height: kit::CONTROL_HEIGHT,
         min_width: 94.0,
         pad: 12.0,
-        radius: 13,
+        radius: kit::CONTROL_RADIUS,
     };
     const SEND: Self = Self {
         font: 13.0,
@@ -6637,18 +6312,18 @@ impl ButtonSpec {
         radius: 8,
     };
     const CHIP: Self = Self {
-        font: 12.0,
-        height: 24.0,
+        font: kit::LABEL,
+        height: kit::CONTROL_HEIGHT,
         min_width: 0.0,
-        pad: 10.0,
-        radius: 12,
+        pad: 12.0,
+        radius: kit::CONTROL_RADIUS,
     };
     const GHOST: Self = Self {
-        font: 12.0,
-        height: 22.0,
+        font: kit::LABEL,
+        height: kit::CONTROL_HEIGHT,
         min_width: 0.0,
-        pad: 6.0,
-        radius: 6,
+        pad: 10.0,
+        radius: kit::CONTROL_RADIUS,
     };
     const TINY: Self = Self {
         font: 11.0,
@@ -7052,7 +6727,13 @@ fn overlay_eye_button(ui: &mut egui::Ui, p: &Palette, visible: bool) -> egui::Re
     response.on_hover_text(hint)
 }
 
-fn mic_button(ui: &mut egui::Ui, p: &Palette, state: &BarState, level: f32) -> egui::Response {
+fn mic_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    state: &BarState,
+    level: f32,
+    spec: ButtonSpec,
+) -> egui::Response {
     let on = state.mic_on();
     let active_level = if state.mic_listening() {
         sanitize_level(level)
@@ -7099,46 +6780,42 @@ fn mic_button(ui: &mut egui::Ui, p: &Palette, state: &BarState, level: f32) -> e
             meter_color: p.accent,
         },
         true,
-        ButtonSpec::CLOSE,
+        spec,
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, "Mic"));
     response.on_hover_text(hint)
 }
 
-fn primary_session_button(ui: &mut egui::Ui, p: &Palette, state: &BarState) -> egui::Response {
+fn primary_session_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    state: &BarState,
+    spec: ButtonSpec,
+) -> egui::Response {
     if state.connection == ConnectionState::Disconnected {
         if state.sign_in.is_in_progress() {
-            return button(
-                ui,
-                "Cancel",
-                p.warning_tint(),
-                Lead::Spinner,
-                true,
-                ButtonSpec::ACTION,
-            )
-            .on_hover_text("Cancel ChatGPT sign-in");
+            return button(ui, "Cancel", p.warning_tint(), Lead::Spinner, true, spec)
+                .on_hover_text("Cancel ChatGPT sign-in");
         }
         if state.needs_sign_in() {
-            return button(
-                ui,
-                "Sign in",
-                p.primary_tint(),
-                Lead::Dot { filled: false },
-                true,
-                ButtonSpec::ACTION,
-            )
-            .on_hover_text("Sign in with ChatGPT to connect");
+            return button(ui, "Sign in", p.primary_tint(), Lead::None, true, spec)
+                .on_hover_text("Sign in with ChatGPT to connect");
         }
     }
-    session_button(ui, p, state.connection)
+    session_button(ui, p, state.connection, spec)
 }
 
-fn session_button(ui: &mut egui::Ui, p: &Palette, state: ConnectionState) -> egui::Response {
+fn session_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    state: ConnectionState,
+    spec: ButtonSpec,
+) -> egui::Response {
     let (label, tint, lead, hint) = match state {
         ConnectionState::Disconnected => (
             "Connect",
             p.primary_tint(),
-            Lead::Dot { filled: false },
+            Lead::None,
             "Start a Skydive session",
         ),
         ConnectionState::Connecting => (
@@ -7160,7 +6837,7 @@ fn session_button(ui: &mut egui::Ui, p: &Palette, state: ConnectionState) -> egu
             "Stop the local overlay preview",
         ),
     };
-    button(ui, label, tint, lead, true, ButtonSpec::ACTION).on_hover_text(hint)
+    button(ui, label, tint, lead, true, spec).on_hover_text(hint)
 }
 
 fn configure_visuals(ctx: &egui::Context, p: &Palette) {
@@ -7257,6 +6934,7 @@ impl eframe::App for BarApp {
         self.drain_events(&ctx);
 
         let now = Instant::now();
+        self.position_tracker.remember_expanded(self.state.expanded);
         self.position_tracker
             .observe(ctx.input(|i| i.viewport().outer_rect), now);
         if self.position_tracker.should_flush(now) {
@@ -7337,6 +7015,16 @@ impl eframe::App for BarApp {
         let content_height = egui::CentralPanel::default()
             .frame(panel_frame)
             .show(ui, |ui| {
+                // SikaDive: hold and drag any empty part of the window to move it. The
+                // backdrop is added first, so every control drawn after it stays on top.
+                let backdrop = ui.interact(
+                    ui.clip_rect(),
+                    ui.scope_id().with("window_drag"),
+                    Sense::drag(),
+                );
+                if backdrop.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
                 // The panel's own min_rect already spans the window, so measure a
                 // nested scope or the bar could never shrink.
                 ui.scope(|ui| {
@@ -7469,7 +7157,11 @@ pub fn run(opts: Options, runtime: Handle) -> Result<()> {
         repaint.clone(),
     );
 
-    let initial_size = [BAR_WIDTH_COMPACT, BAR_HEIGHT_INITIAL];
+    // The viewport is sized in window pixels before the UI zoom applies, while the bar lays
+    // out in zoomed points. Start at the zoomed size, or at 130 % the pill is drawn into a
+    // window 1.3× too small and stays clipped until something changes its height.
+    let zoom = opts.ui_zoom();
+    let initial_size = [BAR_WIDTH_COMPACT * zoom, BAR_HEIGHT_INITIAL * zoom];
     let state_path = bar_state_path();
     let restored_position = if is_wayland_window_session() {
         None
@@ -7504,7 +7196,6 @@ pub fn run(opts: Options, runtime: Handle) -> Result<()> {
     };
 
     let palette = Palette::for_theme(opts.bar_theme());
-    let zoom = opts.ui_zoom();
     let shutdown_tx = action_tx.clone();
     let ui_result = eframe::run_native(
         "freefall",
@@ -7700,17 +7391,17 @@ mod tests {
         assert!(!system_audio_supported(Mode::Android));
         assert_eq!(
             expanded_bar_width(Mode::Windows),
-            if cfg!(windows) { 620.0 } else { 560.0 }
+            if cfg!(windows) { 820.0 } else { 760.0 }
         );
         assert_eq!(
             expanded_bar_width(Mode::Linux),
             if cfg!(target_os = "linux") {
-                620.0
+                820.0
             } else {
-                560.0
+                760.0
             }
         );
-        assert_eq!(expanded_bar_width(Mode::Sandbox), 560.0);
+        assert_eq!(expanded_bar_width(Mode::Sandbox), 760.0);
     }
 
     #[test]

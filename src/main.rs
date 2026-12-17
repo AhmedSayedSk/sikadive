@@ -70,7 +70,8 @@ fn main() -> ExitCode {
     let opts = if desktop_launch {
         Options::parse_from(["freefall", "--mode", "windows", "--bar"])
     } else {
-        Options::parse()
+        // SikaDive: started as `sikadive`, default to this desktop and open the window.
+        Options::parse_from(freefall::options::launcher_args(std::env::args_os()))
     };
     match run(opts) {
         Ok(()) => ExitCode::SUCCESS,

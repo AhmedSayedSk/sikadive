@@ -27,7 +27,9 @@ use crate::{
     renderer::{Renderer, StatusKind},
 };
 
+mod answers;
 mod planner;
+use answers::Answers;
 use planner::Planner;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -324,7 +326,10 @@ pub struct PlannerStatus {
 #[derive(Clone, Debug)]
 pub enum SessionEvent {
     State(ConnectionState),
-    Status { text: String, tone: Tone },
+    Status {
+        text: String,
+        tone: Tone,
+    },
     ConfirmPrompt(Option<ConfirmRequest>),
     Reply(String),
     Planner(PlannerStatus),
@@ -333,6 +338,11 @@ pub enum SessionEvent {
     Log(String),
     OverlayVisible(bool),
     MicLevel(f32),
+    /// SikaDive: bytes sent and received on the wire so far in this session.
+    Network {
+        sent: u64,
+        received: u64,
+    },
     Cleared,
 }
 
@@ -466,6 +476,8 @@ pub struct Session<'a> {
     disconnected: AtomicBool,
     observer: Option<mpsc::UnboundedSender<SessionEvent>>,
     planner: Option<Box<Planner>>,
+    // SikaDive: when the answer and status note on the screen are due to come down.
+    answers: Mutex<Answers>,
 }
 
 pub fn pair<'a>(
@@ -497,6 +509,7 @@ pub fn pair<'a>(
         disconnected: AtomicBool::new(false),
         observer: None,
         planner: Planner::new(opts).map(Box::new),
+        answers: Mutex::new(Answers::new(opts.answer_lifetime())),
     };
     (
         session,
@@ -609,6 +622,66 @@ impl Session<'_> {
         clear_speech(self.opts.transport());
     }
 
+    /// SikaDive: you spoke or typed, so the answer on the screen may be about to be replaced.
+    fn heard_request(&self) {
+        self.answers
+            .lock()
+            .unwrap()
+            .asked(tokio::time::Instant::now());
+    }
+
+    /// SikaDive: a drawing that begins a new answer first takes the previous one off the
+    /// screen. Pen positions are kept, so a relative coordinate still has its origin.
+    async fn retire_previous_answer(&self, backend: &Backend, readback: &mut Option<Readback>) {
+        let now = tokio::time::Instant::now();
+        if !self.answers.lock().unwrap().starts_new_answer(now) {
+            return;
+        }
+        if let Some(renderer) = &backend.renderer
+            && let Err(error) = renderer
+                .apply(&json!({"type":"annotations.clear","keep_positions":true}))
+                .await
+        {
+            eprintln!("[OVERLAY] Could not replace the previous answer: {error:#}");
+        }
+        self.cancel_speech(readback);
+        self.answers.lock().unwrap().cleared();
+        self.trace.record("answer", &json!({"removed":"replaced"}));
+    }
+
+    /// SikaDive: take down what has had its time — a finished answer that has been up long
+    /// enough to read, or a status note the model left behind.
+    async fn expire_answers(&self, backend: &Backend) {
+        let due = self
+            .answers
+            .lock()
+            .unwrap()
+            .take_due(tokio::time::Instant::now());
+        if due.answer
+            && backend.screen.ink
+            && let Some(renderer) = &backend.renderer
+        {
+            // Hold the speech lock like every other drawing, so clears stay in order.
+            let _speech = self.speech.lock().await;
+            if let Err(error) = renderer
+                .apply(&json!({"type":"annotations.clear","keep_positions":true}))
+                .await
+            {
+                eprintln!("[OVERLAY] Could not remove the finished answer: {error:#}");
+            }
+            self.trace.record("answer", &json!({"removed":"read"}));
+        }
+        if due.note {
+            backend
+                .display_status("", StatusKind::Message(Tone::Info))
+                .await;
+            self.notify(SessionEvent::Status {
+                text: String::new(),
+                tone: Tone::Info,
+            });
+        }
+    }
+
     fn disconnected(&self, reason: impl std::fmt::Display) {
         if self.opts.transport() == Transport::Rust
             && !self.disconnected.swap(true, Ordering::AcqRel)
@@ -634,6 +707,7 @@ impl Session<'_> {
     fn send_event(&self, permit: mpsc::Permit<'_, Packet>, event: Value) {
         if event["type"] == "input.text.append" {
             self.touch();
+            self.heard_request();
         }
         self.trace.record("out", &event);
         permit.send(Packet::Json(json!({"kind":"dc_send","event":event})));
@@ -714,7 +788,10 @@ impl Session<'_> {
         let mut batch_seq: u64 = 0;
         while let Some(StampedPacket { packet, ingress }) = input.recv().await {
             match packet["kind"].as_str().unwrap_or_default() {
-                "voice_activity" => self.touch(),
+                "voice_activity" => {
+                    self.touch();
+                    self.heard_request();
+                }
                 "stats" => stats(self.trace, &packet),
                 "mic_level" => {
                     if let Some(level) = packet["level"].as_f64() {
@@ -724,6 +801,13 @@ impl Session<'_> {
                             0.0
                         };
                         self.notify(SessionEvent::MicLevel(clamped));
+                    }
+                }
+                "network" => {
+                    if let (Some(sent), Some(received)) =
+                        (packet["sent"].as_u64(), packet["received"].as_u64())
+                    {
+                        self.notify(SessionEvent::Network { sent, received });
                     }
                 }
                 "log" => {
@@ -1038,23 +1122,40 @@ impl Session<'_> {
         let mut streaming = HashMap::new();
         let mut steered = false;
         loop {
-            let command = if let Some(planner) = &self.planner {
-                tokio::select! {
-                    biased;
-                    _ = planner.release.notified() => {
-                        backend.release_inputs().await?;
-                        continue;
+            // SikaDive: between commands, wake when an answer or status note has had its time.
+            let expiry = self.answers.lock().unwrap().deadline();
+            let command = tokio::select! {
+                biased;
+                _ = async {
+                    match &self.planner {
+                        Some(planner) => planner.release.notified().await,
+                        None => std::future::pending().await,
                     }
-                    command = queue.recv() => command,
+                } => {
+                    backend.release_inputs().await?;
+                    continue;
                 }
-            } else {
-                queue.recv().await
+                command = queue.recv() => command,
+                _ = async {
+                    match expiry {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    self.expire_answers(backend).await;
+                    continue;
+                }
             };
             let Some(command) = command else { break };
             match command {
                 Command::Status { text, kind } => {
                     let tone = kind.tone();
                     backend.display_status(&text, kind).await;
+                    // Only the model's own labels time out; safety notices run their own course.
+                    self.answers.lock().unwrap().noted(
+                        tokio::time::Instant::now(),
+                        !text.trim().is_empty() && matches!(kind, StatusKind::Message(_)),
+                    );
                     self.notify(SessionEvent::Status { text, tone });
                 }
                 Command::RemoteClear { .. } | Command::LocalClearOverlay => {
@@ -1073,6 +1174,7 @@ impl Session<'_> {
                             .execute(&json!({"type":"annotations.clear"}))
                             .await?;
                         self.cancel_speech(&mut speech);
+                        self.answers.lock().unwrap().cleared();
                         self.notify(SessionEvent::Cleared);
                     }
                 }
@@ -1131,7 +1233,9 @@ impl Session<'_> {
                         }
                         stop |= matches!(kind, "computer.stop" | "computer.hangup");
                         let reply = ink::is_reply(cmd);
-                        let speech = if ink::is_drawing(kind) {
+                        let drawing = ink::is_drawing(kind);
+                        let clearing = drawing && kind.rsplit('.').next() == Some("clear");
+                        let mut speech = if drawing {
                             Some(self.speech.lock().await)
                         } else {
                             None
@@ -1188,10 +1292,27 @@ impl Session<'_> {
                             }
                             res
                         } else if authorized.is_ok() || always_allowed {
+                            // SikaDive: the first drawing of a new answer replaces the last one.
+                            if !clearing && let Some(readback) = speech.as_deref_mut() {
+                                self.retire_previous_answer(backend, readback).await;
+                            }
                             backend.execute_command(cmd).await
                         } else {
                             authorized.map(|_| false)
                         };
+                        if result.is_ok() {
+                            // What the model just did decides how long the answer stays up.
+                            let now = tokio::time::Instant::now();
+                            let mut answers = self.answers.lock().unwrap();
+                            if clearing {
+                                answers.cleared();
+                            } else if drawing {
+                                let text = if reply { cmd["text"].as_str() } else { None };
+                                answers.drew(now, text.map_or(0, |text| text.chars().count()));
+                            } else if !matches!(kind, "computer.wait" | "computer.sleep") {
+                                answers.worked(now);
+                            }
+                        }
                         if working {
                             self.set_working(false);
                         }
@@ -1333,6 +1454,7 @@ impl Session<'_> {
             None => Ok(()),
         };
         self.cancel_speech(&mut speech);
+        self.answers.lock().unwrap().cleared();
         result
     }
 
@@ -2544,6 +2666,108 @@ mod tests {
         .await?;
         timeout(Duration::from_secs(2), &mut run).await??;
         assert!(session.disconnected.load(Ordering::Acquire));
+        Ok(())
+    }
+
+    // SikaDive: one answer on the screen at a time, whatever the model erases or forgets to.
+    #[tokio::test(start_paused = true)]
+    async fn the_bar_replaces_a_stale_answer_and_removes_a_finished_one() -> Result<()> {
+        use crate::renderer::{Applied, Request};
+        let opts = Options::parse_from(["freefall", "--bar"]);
+        let trace = Trace::default();
+        let mut backend = Backend::open(&opts).await?;
+        // A stand-in overlay that records what it is asked to draw.
+        let (renderer, mut requests) = Renderer::channel();
+        backend.renderer = Some(renderer);
+        let (record, mut seen) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(request) = requests.recv().await {
+                match request {
+                    Request::Apply(cmd, reply) => {
+                        let cleared = cmd["type"] == "annotations.clear";
+                        let _ = record.send(cmd);
+                        let _ = reply.send(Ok(Applied { cleared, step: 0 }));
+                    }
+                    Request::Status(text, _, reply) => {
+                        let _ = record.send(json!({"status":text}));
+                        let _ = reply.send(Ok(()));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let mut drawn = move || {
+            let mut all = Vec::new();
+            while let Ok(cmd) = seen.try_recv() {
+                all.push(cmd);
+            }
+            all
+        };
+        let (session, _events, mut peer) = pair(&opts, &trace, &backend.capture);
+        session.freshness.record_delivery(0);
+        let (tx, rx) = mpsc::channel(8);
+        let answer = |id: &str, text: &str| Command::RemoteBatch {
+            directive: None,
+            seq: 1,
+            ingress: Some(0),
+            event: json!({"type":"computer.commands","updates":[
+                {"op":"ready","command_id":id,"command":
+                    {"type":"computer.ink","tool":"text1","points":[[64,32]],"text":text}}
+            ]}),
+        };
+        let retired = json!({"type":"annotations.clear","keep_positions":true});
+        let run = session.commands(&mut backend, rx, false);
+        tokio::pin!(run);
+        let second = Duration::from_secs(1);
+
+        // 0 s: the first answer is drawn and stays while nothing else happens.
+        tx.send(answer("a", "Click the blue button")).await?;
+        assert!(timeout(second, &mut run).await.is_err());
+        let first = drawn();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0]["text"], "Click the blue button");
+
+        // 1 s: you ask something else. 4 s: its answer arrives and replaces the first.
+        session.heard_request();
+        assert!(timeout(3 * second, &mut run).await.is_err());
+        assert!(drawn().is_empty());
+        tx.send(answer("b", "Now press Save")).await?;
+        assert!(timeout(second, &mut run).await.is_err());
+        let replaced = drawn();
+        assert_eq!(replaced.len(), 2);
+        assert_eq!(replaced[0], retired);
+        assert_eq!(replaced[1]["text"], "Now press Save");
+
+        // It is short, so it has the minimum 15 s to be read: gone at 19 s, not before.
+        assert!(timeout(13 * second, &mut run).await.is_err());
+        assert!(drawn().is_empty());
+        assert!(timeout(2 * second, &mut run).await.is_err());
+        assert_eq!(drawn(), vec![retired.clone()]);
+
+        // 20 s: a status note from the model clears itself after 8 idle seconds.
+        tx.send(Command::Status {
+            text: "Opening Settings".into(),
+            kind: StatusKind::Message(Tone::Info),
+        })
+        .await?;
+        assert!(timeout(7 * second, &mut run).await.is_err());
+        assert_eq!(drawn(), vec![json!({"status":"Opening Settings"})]);
+        assert!(timeout(2 * second, &mut run).await.is_err());
+        assert_eq!(drawn(), vec![json!({"status":""})]);
+
+        // An answer you clear yourself leaves no timer behind.
+        tx.send(answer("c", "All done")).await?;
+        tx.send(Command::LocalClearOverlay).await?;
+        assert!(timeout(second, &mut run).await.is_err());
+        let cleared = drawn();
+        assert_eq!(cleared.len(), 2);
+        assert_eq!(cleared[1], json!({"type":"annotations.clear"}));
+        assert!(timeout(200 * second, &mut run).await.is_err());
+        assert!(drawn().is_empty());
+
+        while peer.outgoing.try_recv().is_ok() {}
+        drop(tx);
+        timeout(second, &mut run).await??;
         Ok(())
     }
 

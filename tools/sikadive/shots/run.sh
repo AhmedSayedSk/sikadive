@@ -16,14 +16,27 @@ log() { echo "[shots] $*"; }
 bar_phase() (
   export DISPLAY=:9 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X
   unset WAYLAND_DISPLAY
-  Xvfb :9 -screen 0 1920x1080x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+  # Taller than a 1080p screen so the longest views (Settings with Advanced open) fit; the
+  # top 1920x1080 is what the README stills and the demo video use.
+  Xvfb :9 -screen 0 1920x1400x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
   for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
   xcompmgr >/dev/null 2>&1 &
   feh --no-fehbg --bg-fill /tmp/shots/wallpaper.png
 
+  # A larger editor font so the demo code reads in README stills and the demo video.
+  gsettings set org.xfce.mousepad.preferences.view use-default-monospace-font false 2>/dev/null || true
+  gsettings set org.xfce.mousepad.preferences.view font-name 'Noto Sans Mono 15' 2>/dev/null || true
   mousepad /tmp/shots/forecast.py >/dev/null 2>&1 &
   sleep 3
   ED="$(xdotool search --sync --onlyvisible --class mousepad | head -1)"
+  # Zoom the text with the editor's own shortcut (works whatever font settings say).
+  xdotool windowactivate --sync "$ED" 2>/dev/null || xdotool windowfocus "$ED"
+  for _ in 1 2 3 4; do xdotool key --clearmodifiers ctrl+plus; sleep 0.2; done
+  # The editor alone, large: the opening shot of the demo video.
+  xdotool windowsize "$ED" 1500 860 windowmove "$ED" 210 110
+  sleep 1
+  import -window root /out/editor.png
+  log "editor"
   xdotool windowsize "$ED" 900 520 windowmove "$ED" 510 500
 
   # Centre the bar horizontally, 150 px from the top, once it has sized itself.
@@ -32,18 +45,35 @@ bar_phase() (
     id="$(xdotool search --sync --onlyvisible --class freefall-bar | tail -1)"
     sleep "$1"
     w="$(xdotool getwindowgeometry "$id" | awk '/Geometry/ {split($2, g, "x"); print g[1]}')"
-    xdotool windowmove "$id" $(( (1920 - w) / 2 )) 150
+    xdotool windowmove "$id" $(( (1920 - w) / 2 )) "${2:-150}"
     sleep 1
   }
 
-  SIKADIVE_BAR_EXPANDED=1 timeout 30 /dist/freefall --mode linux --bar >/tmp/bar.log 2>&1 &
-  BAR=$!
-  place_bar 6
-  import -window root /out/bar-expanded.png
-  log "bar-expanded"
-  kill "$BAR" 2>/dev/null || true; wait "$BAR" 2>/dev/null || true
+  # One still per section of the expanded bar (Option H sidebar).
+  for section in ask activity settings account help; do
+    SIKADIVE_BAR_EXPANDED=1 SIKADIVE_BAR_SECTION="$section" \
+      timeout 30 /dist/sikadive >"/tmp/bar-$section.log" 2>&1 &
+    BAR=$!
+    place_bar 6
+    import -window root "/out/bar-$section.png"
+    log "bar-$section"
+    kill "$BAR" 2>/dev/null || true; wait "$BAR" 2>/dev/null || true
+  done
 
-  timeout 30 /dist/freefall --mode linux --bar >/tmp/bar2.log 2>&1 &
+  # The parts that open inside a section: Advanced settings and its tabs, and the two
+  # panes under Ask.
+  for part in settings:advanced settings:audio settings:wake settings:checks ask:instructions ask:planner; do
+    SIKADIVE_BAR_EXPANDED=1 SIKADIVE_BAR_SECTION="${part%%:*}" SIKADIVE_BAR_PANE="${part##*:}" \
+      timeout 30 /dist/sikadive >"/tmp/bar-${part##*:}.log" 2>&1 &
+    BAR=$!
+    place_bar 6 20
+    import -window root "/out/bar-${part##*:}.png"
+    log "bar-${part##*:}"
+    kill "$BAR" 2>/dev/null || true; wait "$BAR" 2>/dev/null || true
+  done
+
+  # The compact pill (a first run would otherwise open the full window).
+  SIKADIVE_BAR_EXPANDED=0 timeout 30 /dist/sikadive >/tmp/bar2.log 2>&1 &
   BAR=$!
   place_bar 5
   import -window root /out/bar-collapsed.png
@@ -69,7 +99,7 @@ ink_phase() (
   wf-recorder -y -f /out/ink-demo.mp4 >/tmp/rec.log 2>&1 &
   REC=$!
   sleep 1
-  timeout 60 /dist/freefall --mode linux --demo --no-wake-word >/tmp/demo.log 2>&1 &
+  timeout 60 /dist/sikadive --demo --no-wake-word >/tmp/demo.log 2>&1 &
   DEMO=$!
   for i in 1 2 3 4 5 6 7 8; do sleep 1.2; grim "/out/ink-$i.png"; done
   log "ink stills"

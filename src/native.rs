@@ -121,7 +121,9 @@ async fn handshake(
     planner: Option<protocol::PlannerClient>,
 ) -> Result<()> {
     let mut config = json!({"mic":opts.mic(),"play":opts.play_audio(),"input":opts.audio_input,"output":opts.audio_output});
-    if opts.idle_timeout.is_some() {
+    // SikaDive also listens for speech to tell when an on-screen answer has been superseded.
+    if opts.idle_timeout.is_some() || opts.answer_lifetime() != crate::config::AnswerLifetime::Keep
+    {
         config["report_voice"] = json!(true);
     }
     if opts.system_audio() {

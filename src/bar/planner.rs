@@ -161,8 +161,8 @@ impl BarApp {
         Frame::new()
             .fill(p.log_bg)
             .stroke(Stroke::new(1.0, p.border))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(12, 10))
+            .corner_radius(CornerRadius::same(kit::CARD_RADIUS))
+            .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 ui.horizontal(|ui| {

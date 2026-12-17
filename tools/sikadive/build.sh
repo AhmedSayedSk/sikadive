@@ -6,6 +6,8 @@
 #   tools/sikadive/build.sh build    release build only
 #   tools/sikadive/build.sh test     tests only
 #
+# Run the result with dist/sikadive (no arguments opens the window).
+#
 # The container is capped at 8 GB (MEMORY=…) so a heavy link can never freeze the
 # desktop. Set MEMGUARD=/path/to/memguard.py to also run it under a host-side guard.
 set -euo pipefail
@@ -35,7 +37,9 @@ case "$WHAT" in
   *) echo "usage: $0 [all|build|test]" >&2; exit 2 ;;
 esac
 if [ "$WHAT" != test ]; then
-  STEPS="$STEPS && mkdir -p dist && cp target/release/freefall target/release/freefall-rtc target/release/freefall-wayland dist/"
+  # dist/sikadive is the command people run: the same program under its own name (it then
+  # defaults to this desktop and opens the window). The engine keeps Freefall's file names.
+  STEPS="$STEPS && mkdir -p dist && cp target/release/freefall target/release/freefall-rtc target/release/freefall-wayland dist/ && ln -sf freefall dist/sikadive"
 fi
 
 GUARD=()

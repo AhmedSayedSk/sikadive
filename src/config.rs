@@ -28,6 +28,20 @@ pub const DEFAULT_UI_SCALE: u16 = 130;
 pub const UI_SCALES: [u16; 4] = [100, 115, 130, 150];
 pub const PLANNER_INTERVAL: std::ops::RangeInclusive<u64> = 5..=3600;
 
+/// SikaDive: how long an answer drawn on the screen stays there (`answers` in config.toml).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerLifetime {
+    /// A new answer replaces the one before it, and a finished answer leaves by itself once
+    /// there has been time to read it.
+    #[default]
+    Auto,
+    /// An answer stays until the next one replaces it.
+    NextAnswer,
+    /// Nothing is removed automatically; only the model or "Clear drawings" erases.
+    Keep,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewChange {
@@ -194,6 +208,9 @@ pub struct ConfigFile {
     pub overlay: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typewriter: Option<bool>,
+    /// When answers drawn on the screen are removed again (SikaDive).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answers: Option<AnswerLifetime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hyprland_bindings: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -564,6 +581,7 @@ mod tests {
             system_audio: Some(true),
             overlay: Some(false),
             typewriter: Some(true),
+            answers: Some(AnswerLifetime::NextAnswer),
             hyprland_bindings: Some(false),
             portal_input: Some(PortalInputMode::Dbus),
             monitors: Some(Monitors::All),

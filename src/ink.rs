@@ -942,7 +942,11 @@ impl Ink {
                 self.base_raster = None;
                 self.base_replies = None;
                 self.items.clear();
-                self.positions.clear();
+                // SikaDive: when the client retires an answer by itself the model does not
+                // know, so its next relative coordinate must still find the last pen position.
+                if cmd["keep_positions"] != true {
+                    self.positions.clear();
+                }
                 self.shapes.clear();
             }
             "ink" => return self.draw_ink(cmd, cmd["tool"].as_str().unwrap_or("pen"), now),
@@ -1862,6 +1866,23 @@ mod tests {
         cmd["tool"] = json!("pen");
         ink.apply(&cmd)?;
         assert_eq!(ink.positions["pen"], (161.0, 290.0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_client_side_clear_keeps_pen_positions_for_relative_coordinates() -> Result<()> {
+        let mut ink = Ink::new(640, 480);
+        ink.apply(&outline())?;
+        let relative = json!({"type":"computer.ink","tool":"pen","points":["+5,+2"]});
+
+        // Retiring an answer wipes the drawings but not where the pen was.
+        assert!(ink.apply(&json!({"type":"annotations.clear","keep_positions":true}))?);
+        assert!(ink.is_empty());
+        ink.apply(&relative)?;
+
+        // The model's own clear starts from scratch, as before.
+        ink.apply(&json!({"type":"annotations.clear"}))?;
+        assert!(ink.apply(&relative).is_err());
         Ok(())
     }
 

@@ -215,11 +215,46 @@ pub enum BarTheme {
     Dark,
 }
 
+/// SikaDive: the name the program is installed under for people to run. The engine binaries
+/// keep Freefall's names (`freefall`, `freefall-rtc`, `freefall-wayland`); `sikadive` is the
+/// same program under its own name, with defaults that suit a desktop.
+pub const LAUNCHER_NAME: &str = "sikadive";
+
+/// Arguments as given, adjusted when the program was started as `sikadive`: `--mode`
+/// defaults to this computer's system instead of the test sandbox, and no arguments at
+/// all opens the SikaDive window. Started as `freefall`, nothing changes.
+pub fn launcher_args(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<_> = args.into_iter().collect();
+    let started_as_launcher = args.first().is_some_and(|program| {
+        Path::new(program)
+            .file_stem()
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(LAUNCHER_NAME))
+    });
+    if !started_as_launcher {
+        return args;
+    }
+    if args.len() == 1 {
+        args.push("--bar".into());
+    }
+    let names_mode = args.iter().skip(1).any(|arg| {
+        arg.to_str()
+            .is_some_and(|arg| arg == "--mode" || arg.starts_with("--mode="))
+    });
+    if !names_mode {
+        let host = if cfg!(windows) { "windows" } else { "linux" };
+        args.insert(1, host.into());
+        args.insert(1, "--mode".into());
+    }
+    args
+}
+
 #[derive(Clone, Debug, Parser)]
 #[command(
-    name = "freefall",
+    name = "sikadive",
     version,
-    about = "A Linux, Windows, and Android WebRTC client for Skydive"
+    about = "SikaDive by Sikasio: an open-source AI screen assistant for Linux and Windows (an unofficial Skydive client, based on Freefall)"
 )]
 pub struct Options {
     /// Check local tools, display session, and account access without starting a session.
@@ -696,6 +731,17 @@ impl Options {
         f32::from(percent) / 100.0
     }
 
+    /// When answers drawn on the screen are removed again (SikaDive). The control bar tidies
+    /// up by default; other modes keep Freefall's behaviour unless `answers` is set.
+    pub fn answer_lifetime(&self) -> crate::config::AnswerLifetime {
+        use crate::config::AnswerLifetime;
+        match self.loaded_config.answers {
+            Some(lifetime) => lifetime,
+            None if self.bar => AnswerLifetime::Auto,
+            None => AnswerLifetime::Keep,
+        }
+    }
+
     pub fn close_to_tray(&self) -> bool {
         self.loaded_config.close_to_tray.unwrap_or(false)
     }
@@ -1117,6 +1163,67 @@ pub fn ydotool_socket() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn started_as_sikadive_the_program_targets_this_desktop_and_opens_the_window() {
+        let run = |args: &[&str]| -> Vec<String> {
+            launcher_args(args.iter().map(std::ffi::OsString::from))
+                .into_iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect()
+        };
+        let host = if cfg!(windows) { "windows" } else { "linux" };
+
+        // No arguments opens the window on this system.
+        assert_eq!(
+            run(&["/opt/sikadive/bin/sikadive"]),
+            ["/opt/sikadive/bin/sikadive", "--mode", host, "--bar"]
+        );
+        assert_eq!(run(&["SikaDive.exe"])[1..], ["--mode", host, "--bar"]);
+        // Other commands only gain the mode, and an explicit mode is left alone.
+        assert_eq!(
+            run(&["sikadive", "--demo"])[1..],
+            ["--mode", host, "--demo"]
+        );
+        assert_eq!(
+            run(&["sikadive", "--mode", "sandbox"])[1..],
+            ["--mode", "sandbox"]
+        );
+        assert_eq!(
+            run(&["sikadive", "--mode=android"])[1..],
+            ["--mode=android"]
+        );
+        // Freefall's own name keeps Freefall's behaviour.
+        assert_eq!(run(&["freefall"]), ["freefall"]);
+        assert_eq!(run(&["dist/freefall", "--demo"])[1..], ["--demo"]);
+        assert!(run(&[]).is_empty());
+
+        let opts = Options::parse_from(launcher_args(["sikadive".into()]));
+        assert!(opts.bar && opts.mode.is_desktop());
+    }
+
+    #[test]
+    fn the_bar_tidies_answers_by_default_and_other_modes_keep_them() {
+        use crate::config::AnswerLifetime;
+        let mut bar = Options::parse_from(["freefall", "--bar"]);
+        assert_eq!(bar.answer_lifetime(), AnswerLifetime::Auto);
+        let mut plain = Options::parse_from(["freefall"]);
+        assert_eq!(plain.answer_lifetime(), AnswerLifetime::Keep);
+
+        for (saved, expected) in [
+            ("auto", AnswerLifetime::Auto),
+            ("next_answer", AnswerLifetime::NextAnswer),
+            ("keep", AnswerLifetime::Keep),
+        ] {
+            let cfg: ConfigFile =
+                toml::from_str(&format!("answers = \"{saved}\"")).expect("valid answers setting");
+            bar.apply_config(&cfg);
+            plain.apply_config(&cfg);
+            assert_eq!(bar.answer_lifetime(), expected);
+            assert_eq!(plain.answer_lifetime(), expected);
+        }
+        assert!(toml::from_str::<ConfigFile>("answers = \"sometimes\"").is_err());
+    }
 
     #[test]
     fn session_file_supplies_context_and_hyprland_binding_override() -> Result<()> {
@@ -1802,6 +1909,7 @@ argv = ["uname", "-sm"]
             overlay: Some(true),
             monitors: Some(Monitors::Focused),
             typewriter: Some(true),
+            answers: Some(crate::config::AnswerLifetime::Keep),
             hyprland_bindings: Some(true),
             portal_input: Some(PortalInputMode::Dbus),
             auto_connect: Some(false),

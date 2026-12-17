@@ -209,8 +209,9 @@ pub enum PortalInputMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum BarTheme {
-    #[default]
     Light,
+    /// SikaDive defaults to the dark Sikasio theme.
+    #[default]
     Dark,
 }
 
@@ -683,6 +684,16 @@ impl Options {
         self.bar_theme
             .or(self.loaded_config.bar_theme)
             .unwrap_or_default()
+    }
+
+    /// Control bar zoom (SikaDive), from config.toml `ui_scale` in percent, clamped to 80–200 %.
+    pub fn ui_zoom(&self) -> f32 {
+        let percent = self
+            .loaded_config
+            .ui_scale
+            .unwrap_or(crate::config::DEFAULT_UI_SCALE)
+            .clamp(80, 200);
+        f32::from(percent) / 100.0
     }
 
     pub fn close_to_tray(&self) -> bool {
@@ -1783,6 +1794,7 @@ argv = ["uname", "-sm"]
         let mut opts = Options::parse_from(args);
         let mut updated = ConfigFile {
             bar_theme: Some(BarTheme::Dark),
+            ui_scale: Some(115),
             close_to_tray: Some(true),
             mic: Some(false),
             mic_device: Some("config-mic".into()),

@@ -383,12 +383,39 @@ impl PositionTracker {
     }
 }
 
+// SikaDive: widths are in UI points; the default 130% UI size turns 620 into ~806 px.
 fn expanded_bar_width(mode: Mode) -> f32 {
     if system_audio_supported(mode) {
-        752.0
+        620.0
     } else {
-        624.0
+        560.0
     }
+}
+
+/// Most chat bubbles kept in the conversation view and its tallest height, in UI points.
+const CONVERSATION_MAX_TURNS: usize = 12;
+const CONVERSATION_MAX_HEIGHT: f32 = 220.0;
+
+/// The user's prompts and Skydive's replies from the session log, oldest first,
+/// as `(is_user, text)` — at most [`CONVERSATION_MAX_TURNS`].
+fn conversation_turns(logs: &VecDeque<LogEntry>) -> Vec<(bool, String)> {
+    let turns: Vec<(bool, String)> = logs
+        .iter()
+        .filter_map(|entry| match entry.kind {
+            LogKind::User => Some((
+                true,
+                entry
+                    .text
+                    .strip_prefix("You: ")
+                    .unwrap_or(&entry.text)
+                    .to_owned(),
+            )),
+            LogKind::Reply => Some((false, entry.text.clone())),
+            _ => None,
+        })
+        .collect();
+    let start = turns.len().saturating_sub(CONVERSATION_MAX_TURNS);
+    turns[start..].to_vec()
 }
 
 fn sanitize_level(level: f32) -> f32 {
@@ -665,6 +692,7 @@ pub struct SettingsEditor {
     base_config: ConfigFile,
     pub tab: SettingsTab,
     pub bar_theme: BarTheme,
+    pub ui_scale: u16,
     pub close_to_tray: bool,
     pub reasoning_effort: String,
     pub fps: f64,
@@ -722,6 +750,7 @@ impl SettingsEditor {
             loaded_from: source,
             base_config: cfg.clone(),
             bar_theme: cfg.bar_theme.unwrap_or_default(),
+            ui_scale: cfg.ui_scale.unwrap_or(crate::config::DEFAULT_UI_SCALE),
             close_to_tray: cfg.close_to_tray.unwrap_or(false),
             reasoning_effort: cfg
                 .reasoning_effort
@@ -830,6 +859,11 @@ impl SettingsEditor {
         };
         let cfg = ConfigFile {
             bar_theme: merge_setting(base.bar_theme, self.bar_theme, BarTheme::default()),
+            ui_scale: merge_setting(
+                base.ui_scale,
+                self.ui_scale,
+                crate::config::DEFAULT_UI_SCALE,
+            ),
             close_to_tray: merge_setting(base.close_to_tray, self.close_to_tray, false),
             mic: merge_setting(base.mic, self.mic, crate::config::DEFAULT_MIC),
             mic_device,
@@ -3309,7 +3343,7 @@ fn spawn_driver(
                                         emit_session(
                                             &events,
                                             &repaint,
-                                            SessionEvent::Log("Signed out of Freefall".into()),
+                                            SessionEvent::Log("Signed out of SikaDive".into()),
                                         );
                                     }
                                 }
@@ -3431,6 +3465,10 @@ struct BarApp {
     last_confirm_id: Option<String>,
     copied_until: Option<(&'static str, Instant)>,
     last_bar_input: Option<Instant>,
+    /// SikaDive: the usage meter's account check has been requested for this sign-in.
+    usage_requested: bool,
+    /// SikaDive: connection state seen last frame, to refresh usage when a session ends.
+    last_connection: ConnectionState,
 }
 
 impl BarApp {
@@ -3485,6 +3523,26 @@ impl BarApp {
             last_confirm_id: None,
             copied_until: None,
             last_bar_input: None,
+            usage_requested: false,
+            last_connection: ConnectionState::Disconnected,
+        }
+    }
+
+    /// SikaDive: fetch Codex usage for the footer meter once per sign-in and after each session.
+    fn refresh_usage(&mut self) {
+        let signed_in = self.state.auth_status.is_signed_in();
+        if !signed_in {
+            self.usage_requested = false;
+        }
+        let session_ended = self.last_connection == ConnectionState::Connected
+            && self.state.connection == ConnectionState::Disconnected;
+        self.last_connection = self.state.connection;
+        if signed_in
+            && (!self.usage_requested || session_ended)
+            && let Some(action) = self.state.request_diagnostics()
+        {
+            self.usage_requested = true;
+            self.dispatch(action);
         }
     }
 
@@ -3502,6 +3560,10 @@ impl BarApp {
         if new_palette.dark != self.palette.dark {
             self.palette = new_palette;
             configure_visuals(ctx, &self.palette);
+        }
+        let zoom = self.state.base_opts.ui_zoom();
+        if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(zoom);
         }
         self.dispatch(action);
         ctx.request_repaint();
@@ -3844,7 +3906,7 @@ impl BarApp {
                 .add(
                     egui::Image::new(&self.mark)
                         .fit_to_exact_size(Vec2::splat(22.0))
-                        .alt_text("Freefall")
+                        .alt_text("SikaDive")
                         .sense(Sense::drag()),
                 )
                 .on_hover_text("Drag to move");
@@ -4006,7 +4068,7 @@ impl BarApp {
                     SignInUiState::BrowserPending { auth_url } => {
                         ui.label(
                             RichText::new(
-                                "Complete ChatGPT sign-in in your browser to connect Freefall.",
+                                "Complete ChatGPT sign-in in your browser to connect SikaDive.",
                             )
                             .size(12.0)
                             .color(p.text),
@@ -4201,15 +4263,30 @@ impl BarApp {
             ui.set_min_height(ButtonSpec::ACTION.height);
             let wordmark = ui.add(
                 egui::Image::new(self.active_wordmark())
-                    .max_height(25.0)
-                    .alt_text("Freefall")
+                    .max_height(28.0)
+                    .alt_text("SikaDive")
                     .sense(Sense::drag()),
             );
             if wordmark.drag_started() {
                 ctx.send_viewport_cmd(ViewportCommand::StartDrag);
             }
-            let mode_resp = ui.label(RichText::new(self.mode_badge()).size(11.5).color(p.muted));
-            let mut drag_left = mode_resp.rect.right();
+            // SikaDive (Option B): one live status chip instead of the bare platform label.
+            let (chip_label, chip_tint, filled) = match self.state.connection {
+                ConnectionState::Connected => ("Live", p.ok_tint(), true),
+                ConnectionState::Connecting => ("Connecting…", p.warning_tint(), false),
+                ConnectionState::Demo => ("Preview", p.accent_tint(), true),
+                ConnectionState::Disconnected => ("Ready", p.off_tint(), false),
+            };
+            let chip = button(
+                ui,
+                chip_label,
+                chip_tint,
+                Lead::Dot { filled },
+                true,
+                ButtonSpec::GHOST,
+            )
+            .on_hover_text(format!("{} session", self.mode_badge()));
+            let mut drag_left = chip.rect.right();
             if self.state.has_session_context() || self.state.session_context_dirty() {
                 let (label, tint) = if self.state.session_context_dirty() {
                     ("Context modified", p.warning_tint())
@@ -4254,6 +4331,8 @@ impl BarApp {
             self.confirm_banner_ui(ui);
         }
 
+        self.conversation_ui(ui);
+
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let can_send = !self.state.prompt_draft.trim().is_empty();
@@ -4261,7 +4340,7 @@ impl BarApp {
                     action_button(ui, &p, "Send", p.primary_tint(), can_send, ButtonSpec::SEND);
                 self.prompt_field(
                     ui,
-                    "Ask Skydive… (Enter to connect or send)",
+                    "Ask anything about your screen… (Enter to connect or send)",
                     send.clicked(),
                 );
             });
@@ -4515,6 +4594,7 @@ impl BarApp {
                     "Esc Esc stops".to_owned()
                 };
                 ui.label(RichText::new(stop_hint).size(11.0).color(p.faint));
+                self.usage_meter_ui(ui);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let status = self.status_text(now).unwrap_or_default();
                     ui.add(egui::Label::new(status).truncate());
@@ -4529,6 +4609,96 @@ impl BarApp {
             Some(BarPane::Settings) => self.settings_ui(ui, ctx, now),
             None => {}
         }
+    }
+
+    /// SikaDive (Option B): the latest exchanges with Skydive as chat bubbles, newest at the bottom.
+    fn conversation_ui(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette;
+        let turns = conversation_turns(&self.state.logs);
+        let bubble_width = (ui.available_width() * 0.78).max(120.0);
+        Frame::new()
+            .fill(p.log_bg)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if turns.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "Ask about anything on your screen — the conversation shows up here.",
+                        )
+                        .size(13.0)
+                        .color(p.muted),
+                    );
+                    return;
+                }
+                ScrollArea::vertical()
+                    .id_salt("sikadive_conversation")
+                    .max_height(CONVERSATION_MAX_HEIGHT)
+                    .stick_to_bottom(true)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (mine, text) in &turns {
+                            let layout = if *mine {
+                                Layout::right_to_left(Align::TOP)
+                            } else {
+                                Layout::left_to_right(Align::TOP)
+                            };
+                            ui.with_layout(layout, |ui| {
+                                Frame::new()
+                                    .fill(if *mine { p.surface } else { p.accent_bg })
+                                    .corner_radius(CornerRadius::same(12))
+                                    .inner_margin(Margin::symmetric(12, 8))
+                                    .show(ui, |ui| {
+                                        ui.set_max_width(bubble_width);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(text.as_str())
+                                                    .size(13.5)
+                                                    .color(p.text),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                            });
+                            ui.add_space(6.0);
+                        }
+                    });
+            });
+    }
+
+    /// SikaDive (Option B): Codex usage from the last account check, drawn right to left
+    /// ("Codex ▬▬▬ 25%") inside a right-to-left row.
+    fn usage_meter_ui(&self, ui: &mut egui::Ui) {
+        let p = self.palette;
+        let Some(report) = self.state.diagnostics.report.as_ref() else {
+            return;
+        };
+        let Some(used) = report.account.used_percent else {
+            return;
+        };
+        let limit = report.account.limit_reached == Some(true);
+        let fill = if limit {
+            p.red
+        } else if used >= 80 {
+            p.amber
+        } else {
+            p.accent
+        };
+        ui.add_space(6.0);
+        ui.label(RichText::new(format!("{used}%")).size(11.5).color(p.text));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(64.0, 6.0), Sense::hover());
+        ui.painter().rect_filled(rect, 3.0, p.surface);
+        let mut done = rect;
+        done.set_width(rect.width() * (used.min(100) as f32) / 100.0);
+        ui.painter().rect_filled(done, 3.0, fill);
+        let plan = report.account.plan_type.as_deref().unwrap_or("account");
+        ui.label(RichText::new("Codex").size(11.5).color(p.muted))
+            .on_hover_text(format!(
+                "Codex usage on your {plan} plan{}",
+                if limit { " — limit reached" } else { "" }
+            ));
     }
 
     fn context_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -5089,6 +5259,25 @@ impl BarApp {
         });
         let s = &mut self.state.settings;
 
+        // UI size (SikaDive): scales text, controls and the window together.
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("UI size").size(12.0).color(p.muted));
+            for percent in crate::config::UI_SCALES {
+                let tint = if s.ui_scale == percent {
+                    p.accent_tint()
+                } else {
+                    p.off_tint()
+                };
+                let label = format!("{percent}%");
+                if button(ui, &label, tint, Lead::None, true, ButtonSpec::CHIP).clicked()
+                    && s.ui_scale != percent
+                {
+                    s.ui_scale = percent;
+                    *save_immediate = true;
+                }
+            }
+        });
+
         // Theme + Reasoning effort
         ui.horizontal(|ui| {
             ui.label(RichText::new("Theme").size(12.0).color(p.muted));
@@ -5485,7 +5674,7 @@ impl BarApp {
                         );
                         ui.label(
                             RichText::new(
-                                "Sign in with your ChatGPT account to connect to Skydive directly from Freefall.",
+                                "Sign in with your ChatGPT account to connect to Skydive directly from SikaDive.",
                             )
                             .size(11.5)
                             .color(p.muted),
@@ -5551,7 +5740,7 @@ impl BarApp {
                         let primary_label = if summary.can_sign_out {
                             "Sign in again"
                         } else {
-                            "Sign in with Freefall"
+                            "Sign in with SikaDive"
                         };
                         let tint = if summary.expired {
                             p.primary_tint()
@@ -5587,7 +5776,7 @@ impl BarApp {
                             true,
                             ButtonSpec::CHIP,
                         )
-                        .on_hover_text("Remove Freefall's stored sign-in tokens")
+                        .on_hover_text("Remove SikaDive's stored sign-in tokens")
                         .clicked()
                     {
                         let action = self.state.sign_out();
@@ -5628,7 +5817,7 @@ impl BarApp {
                 "FREEFALL_ACCESS_TOKEN is set and takes precedence for the Default account."
             }
             AuthStatus::SignedIn(summary) if !summary.can_sign_out => {
-                "Using existing Codex credentials. Signing in or out in Freefall never modifies Codex CLI files."
+                "Using existing Codex credentials. Signing in or out in SikaDive never modifies Codex CLI files."
             }
             _ => {
                 "Tokens are stored privately for your user account and never shared with media workers or traces."
@@ -6237,19 +6426,21 @@ struct Palette {
 }
 
 impl Palette {
+    // SikaDive / Sikasio palette: ink #111113, paper #f7f6f2, deep green #04342c,
+    // teal #067a68, mint #00e0bd.
     const LIGHT: Self = Self {
         dark: false,
-        panel: Color32::from_rgb(248, 250, 253),
-        surface: Color32::from_rgb(234, 240, 248),
+        panel: Color32::from_rgb(247, 246, 242),
+        surface: Color32::from_rgb(236, 234, 227),
         input: Color32::WHITE,
-        border: Color32::from_rgb(203, 214, 229),
-        text: Color32::from_rgb(20, 31, 50),
-        muted: Color32::from_rgb(88, 104, 130),
-        faint: Color32::from_rgb(157, 170, 190),
-        primary: Color32::from_rgb(14, 126, 235),
+        border: Color32::from_rgb(214, 211, 200),
+        text: Color32::from_rgb(17, 17, 19),
+        muted: Color32::from_rgb(84, 83, 78),
+        faint: Color32::from_rgb(128, 126, 118),
+        primary: Color32::from_rgb(6, 122, 104),
         on_primary: Color32::WHITE,
-        accent: Color32::from_rgb(10, 108, 208),
-        accent_bg: Color32::from_rgb(221, 237, 255),
+        accent: Color32::from_rgb(4, 104, 88),
+        accent_bg: Color32::from_rgb(220, 243, 236),
         ok: Color32::from_rgb(20, 128, 68),
         ok_bg: Color32::from_rgb(220, 245, 230),
         amber: Color32::from_rgb(178, 92, 0),
@@ -6262,17 +6453,17 @@ impl Palette {
 
     const DARK: Self = Self {
         dark: true,
-        panel: Color32::from_rgb(18, 22, 31),
-        surface: Color32::from_rgb(30, 38, 53),
-        input: Color32::from_rgb(12, 16, 24),
-        border: Color32::from_rgb(52, 65, 87),
-        text: Color32::from_rgb(236, 241, 249),
-        muted: Color32::from_rgb(150, 164, 186),
-        faint: Color32::from_rgb(92, 105, 127),
-        primary: Color32::from_rgb(16, 138, 150),
-        on_primary: Color32::WHITE,
-        accent: Color32::from_rgb(64, 220, 240),
-        accent_bg: Color32::from_rgb(16, 56, 62),
+        panel: Color32::from_rgb(18, 20, 20),
+        surface: Color32::from_rgb(27, 33, 32),
+        input: Color32::from_rgb(13, 15, 15),
+        border: Color32::from_rgb(58, 70, 68),
+        text: Color32::from_rgb(247, 246, 242),
+        muted: Color32::from_rgb(167, 165, 157),
+        faint: Color32::from_rgb(120, 128, 125),
+        primary: Color32::from_rgb(0, 224, 189),
+        on_primary: Color32::from_rgb(4, 52, 44),
+        accent: Color32::from_rgb(0, 224, 189),
+        accent_bg: Color32::from_rgb(15, 42, 37),
         ok: Color32::from_rgb(76, 217, 132),
         ok_bg: Color32::from_rgb(18, 56, 34),
         amber: Color32::from_rgb(242, 163, 58),
@@ -6666,7 +6857,7 @@ fn audio_device_picker(
             });
         if unavailable {
             combo.response.on_hover_text(
-                "Saved device is currently disconnected; Freefall will fall back to the system default.",
+                "Saved device is currently disconnected; SikaDive will fall back to the system default.",
             );
         }
     });
@@ -7041,6 +7232,8 @@ impl eframe::App for BarApp {
             self.dispatch(BarAction::BarInput);
         }
 
+        self.refresh_usage();
+
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             match self.state.close_behavior(self.tray.is_available()) {
                 CloseBehavior::HideToTray => {
@@ -7291,7 +7484,7 @@ pub fn run(opts: Options, runtime: Handle) -> Result<()> {
     };
     let initial_position = restored_position.map(|p| BarPosition { x: p.x, y: p.y });
     let mut viewport = ViewportBuilder::default()
-        .with_title("freefall")
+        .with_title("SikaDive")
         .with_app_id("freefall-bar")
         .with_icon(icon)
         .with_inner_size(initial_size)
@@ -7310,12 +7503,14 @@ pub fn run(opts: Options, runtime: Handle) -> Result<()> {
     };
 
     let palette = Palette::for_theme(opts.bar_theme());
+    let zoom = opts.ui_zoom();
     let shutdown_tx = action_tx.clone();
     let ui_result = eframe::run_native(
         "freefall",
         native_options,
         Box::new(move |cc| {
             configure_visuals(&cc.egui_ctx, &palette);
+            cc.egui_ctx.set_zoom_factor(zoom);
             crate::fonts::install(&cc.egui_ctx);
             let wordmark_light = cc.egui_ctx.load_texture(
                 "freefall-wordmark-light",
@@ -7504,17 +7699,17 @@ mod tests {
         assert!(!system_audio_supported(Mode::Android));
         assert_eq!(
             expanded_bar_width(Mode::Windows),
-            if cfg!(windows) { 752.0 } else { 624.0 }
+            if cfg!(windows) { 620.0 } else { 560.0 }
         );
         assert_eq!(
             expanded_bar_width(Mode::Linux),
             if cfg!(target_os = "linux") {
-                752.0
+                620.0
             } else {
-                624.0
+                560.0
             }
         );
-        assert_eq!(expanded_bar_width(Mode::Sandbox), 624.0);
+        assert_eq!(expanded_bar_width(Mode::Sandbox), 560.0);
     }
 
     #[test]
@@ -7744,8 +7939,8 @@ mod tests {
         assert_eq!(state.settings.status, SaveStatus::Clean);
         assert!(!state.mic);
 
-        // Edit settings across tabs and save.
-        state.settings.bar_theme = BarTheme::Dark;
+        // Edit settings across tabs and save (Light is the non-default theme in SikaDive).
+        state.settings.bar_theme = BarTheme::Light;
         state.settings.reasoning_effort = "medium".into();
         state.settings.fps = 15.0;
         state.settings.timeout_text = "120".into();
@@ -7776,7 +7971,7 @@ mod tests {
         // Apply live to bar state and verify both live state and persisted TOML.
         let action = state.apply_saved_config(&saved);
         assert!(matches!(action, BarAction::ApplyConfig(_)));
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert_eq!(state.base_opts.reasoning_effort(), "medium");
         assert!((state.base_opts.fps() - 15.0).abs() < 1e-6);
         assert!(state.mic);
@@ -7794,7 +7989,7 @@ mod tests {
             config_path.to_str().unwrap(),
         ]);
         reloaded_opts.load_session_config()?;
-        assert_eq!(reloaded_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(reloaded_opts.bar_theme(), BarTheme::Light);
         assert_eq!(reloaded_opts.portal_input(), PortalInputMode::Dbus);
         assert_eq!(reloaded_opts.reasoning_effort(), "medium");
         assert!((reloaded_opts.fps() - 15.0).abs() < 1e-6);
@@ -7822,7 +8017,7 @@ mod tests {
             .expect("reload should succeed");
         assert_eq!(state.settings.status, SaveStatus::Clean);
         assert_eq!(state.settings.timeout_text, "120");
-        assert_eq!(reloaded.bar_theme, Some(BarTheme::Dark));
+        assert_eq!(reloaded.bar_theme, Some(BarTheme::Light));
         Ok(())
     }
 
@@ -8076,7 +8271,7 @@ mod tests {
         let mut state = BarState::new(opts);
 
         // Settings editor starts from persistent defaults, never one-shot CLI flags.
-        assert_eq!(state.settings.bar_theme, BarTheme::Light);
+        assert_eq!(state.settings.bar_theme, BarTheme::Dark);
         assert_eq!(state.settings.context, "");
         assert!(state.settings.mic);
         assert!(state.settings.overlay);
@@ -8088,14 +8283,14 @@ mod tests {
         assert_eq!(state.base_opts.context(), Some("ONESHOT DO NOT SAVE"));
         assert_eq!(state.base_opts.portal_input(), PortalInputMode::Eis);
 
-        // Toggle Dark and autosave to isolated XDG config.toml.
-        state.settings.bar_theme = BarTheme::Dark;
-        let saved = state.settings.save_now().expect("dark theme should save");
+        // Toggle Light (the non-default theme) and autosave to isolated XDG config.toml.
+        state.settings.bar_theme = BarTheme::Light;
+        let saved = state.settings.save_now().expect("light theme should save");
         let config_path = dir.path().join("freefall").join("config.toml");
         assert_eq!(state.settings.path.as_deref(), Some(config_path.as_path()));
 
         let raw = std::fs::read_to_string(&config_path)?;
-        assert!(raw.contains("bar_theme = \"dark\""));
+        assert!(raw.contains("bar_theme = \"light\""));
         assert!(!raw.contains("ONESHOT"));
         assert!(!raw.contains("context"));
         assert!(!raw.contains("mic"));
@@ -8105,14 +8300,14 @@ mod tests {
         assert_eq!(
             ConfigFile::load_from_path(&config_path)?,
             ConfigFile {
-                bar_theme: Some(BarTheme::Dark),
+                bar_theme: Some(BarTheme::Light),
                 ..Default::default()
             }
         );
 
-        // Apply saved config: non-overridden Dark theme applies live, while CLI flags stay active.
+        // Apply saved config: non-overridden Light theme applies live, while CLI flags stay active.
         state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert!(!state.base_opts.mic());
         assert!(!state.mic);
         assert!(!state.base_opts.overlay());
@@ -8136,7 +8331,7 @@ mod tests {
         // Next session without CLI flags gets only the saved theme, not any CLI override.
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
-        assert_eq!(next.bar_theme(), BarTheme::Dark);
+        assert_eq!(next.bar_theme(), BarTheme::Light);
         assert_eq!(next.context(), None);
         assert_eq!(next.mic(), crate::options::default_mic_available());
         assert!(next.overlay());
@@ -8173,16 +8368,16 @@ mod tests {
             repaint,
         );
 
-        // Unrelated autosave (toggling Dark) must preserve wake_word = true on disk
+        // Unrelated autosave (toggling Light) must preserve wake_word = true on disk
         // without starting the listener under --no-wake-word.
-        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.bar_theme = BarTheme::Light;
         let saved = state.settings.save_now().expect("autosave should succeed");
         let action = state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
         assert!(!state.base_opts.wake_word_enabled());
         assert!(!state.wake_word);
         let raw = std::fs::read_to_string(&config_path)?;
-        assert!(raw.contains("bar_theme = \"dark\""));
+        assert!(raw.contains("bar_theme = \"light\""));
         assert!(raw.contains("wake_word = true"));
         action_tx.send(action).unwrap();
 
@@ -8221,7 +8416,7 @@ mod tests {
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
         assert!(next.wake_word_enabled());
-        assert_eq!(next.bar_theme(), BarTheme::Dark);
+        assert_eq!(next.bar_theme(), BarTheme::Light);
         Ok(())
     }
 
@@ -8259,7 +8454,7 @@ mod tests {
             "linux",
             "--bar",
             "--bar-theme",
-            "light",
+            "dark",
             "--context",
             "PRIVATE CLI CONTEXT",
             "--hyprland-bindings",
@@ -8311,7 +8506,7 @@ mod tests {
         assert_eq!(state.settings.actions.len(), 1);
 
         // Edit theme, reasoning effort, and add a custom action -> saves to config.toml.
-        state.settings.bar_theme = BarTheme::Dark;
+        state.settings.bar_theme = BarTheme::Light;
         state.settings.reasoning_effort = "medium".into();
         state.settings.action_name = "date".into();
         state.settings.action_description = "Show date".into();
@@ -8331,7 +8526,7 @@ mod tests {
         assert!(!raw.contains("speak_labels ="));
 
         let on_disk = ConfigFile::load_from_path(&toml_path)?;
-        assert_eq!(on_disk.bar_theme, Some(BarTheme::Dark));
+        assert_eq!(on_disk.bar_theme, Some(BarTheme::Light));
         assert_eq!(on_disk.reasoning_effort.as_deref(), Some("medium"));
         assert_eq!(on_disk.context.as_deref(), Some("Keep permanent context"));
         assert_eq!(on_disk.hyprland_bindings, Some(false));
@@ -8343,7 +8538,7 @@ mod tests {
 
         // Live session preserves all CLI overrides while picking up new @ff actions.
         state.apply_saved_config(&saved);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
         assert_eq!(state.base_opts.context(), Some("PRIVATE CLI CONTEXT"));
         assert!(state.base_opts.share_hyprland_bindings());
         assert_eq!(state.base_opts.portal_input(), PortalInputMode::Eis);
@@ -8366,7 +8561,7 @@ mod tests {
             .reload_from_path(state.base_opts.resolve_reload_path())
             .expect("reload should find config.toml");
         state.apply_saved_config(&reloaded);
-        assert_eq!(state.base_opts.bar_theme(), BarTheme::Light);
+        assert_eq!(state.base_opts.bar_theme(), BarTheme::Dark);
         assert_eq!(state.base_opts.context(), Some("PRIVATE CLI CONTEXT"));
         assert_eq!(
             state.settings.loaded_from.as_deref(),
@@ -8376,7 +8571,7 @@ mod tests {
         // Next session without CLI flags loads config.toml (shadowing legacy session.json).
         let mut next = Options::parse_from(["freefall", "--mode", "linux", "--bar"]);
         next.load_session_config_in(Some(dir.path()))?;
-        assert_eq!(next.bar_theme(), BarTheme::Dark);
+        assert_eq!(next.bar_theme(), BarTheme::Light);
         assert_eq!(next.reasoning_effort(), "medium");
         assert_eq!(next.context(), Some("Keep permanent context"));
         assert!(!next.share_hyprland_bindings());
@@ -9286,6 +9481,61 @@ mod tests {
         // Refresh is allowed once the previous run finishes.
         assert_eq!(state.request_diagnostics(), Some(BarAction::RunDiagnostics));
         assert!(state.diagnostics.running);
+    }
+
+    #[test]
+    fn conversation_keeps_prompts_and_replies_in_order_and_caps_the_history() {
+        let mut logs = VecDeque::new();
+        logs.push_back(LogEntry {
+            kind: LogKind::Status,
+            text: "Connected to Skydive".into(),
+        });
+        logs.push_back(LogEntry {
+            kind: LogKind::User,
+            text: "You: circle the title".into(),
+        });
+        logs.push_back(LogEntry {
+            kind: LogKind::Warning,
+            text: "slow frame".into(),
+        });
+        logs.push_back(LogEntry {
+            kind: LogKind::Reply,
+            text: "Done".into(),
+        });
+        assert_eq!(
+            conversation_turns(&logs),
+            vec![(true, "circle the title".into()), (false, "Done".into())]
+        );
+
+        for i in 0..CONVERSATION_MAX_TURNS + 5 {
+            logs.push_back(LogEntry {
+                kind: LogKind::Reply,
+                text: format!("reply {i}"),
+            });
+        }
+        let turns = conversation_turns(&logs);
+        assert_eq!(turns.len(), CONVERSATION_MAX_TURNS);
+        assert_eq!(
+            turns.last().map(|t| t.1.as_str()),
+            Some(format!("reply {}", CONVERSATION_MAX_TURNS + 4).as_str())
+        );
+    }
+
+    #[test]
+    fn ui_size_defaults_to_130_percent_and_round_trips_through_settings() {
+        let state = BarState::new(Options::parse_from(["freefall", "--bar"]));
+        assert_eq!(state.settings.ui_scale, crate::config::DEFAULT_UI_SCALE);
+        assert!((state.base_opts.ui_zoom() - 1.3).abs() < f32::EPSILON);
+
+        let mut settings = state.settings.clone();
+        settings.ui_scale = 150;
+        let cfg = settings.to_config_file().expect("valid settings");
+        assert_eq!(cfg.ui_scale, Some(150));
+        settings.ui_scale = crate::config::DEFAULT_UI_SCALE;
+        assert_eq!(
+            settings.to_config_file().expect("valid settings").ui_scale,
+            None
+        );
     }
 
     #[test]

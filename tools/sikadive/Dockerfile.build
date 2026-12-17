@@ -1,0 +1,14 @@
+# SikaDive build environment — the same system packages upstream CI installs
+# (.github/workflows/ci.yml, job "rust"), on the official Rust image.
+FROM rust:1-trixie
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential nasm patch pkg-config libclang-dev \
+      libopus-dev libpipewire-0.3-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
+      libegl-dev libgbm-dev libdrm-dev libgl-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+      desktop-file-utils appstream \
+ && rm -rf /var/lib/apt/lists/* \
+ && rustup component add rustfmt clippy
+
+WORKDIR /src

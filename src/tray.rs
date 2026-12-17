@@ -78,17 +78,17 @@ pub fn wake_label(wake_word: bool, wake_ready: bool) -> &'static str {
 
 pub fn tooltip_text(state: TrayState) -> String {
     let base = match state.connection {
-        ConnectionState::Connected => "Freefall — Connected",
-        ConnectionState::Connecting => "Freefall — Connecting…",
-        ConnectionState::Demo => "Freefall — Overlay preview",
+        ConnectionState::Connected => "SikaDive —Connected",
+        ConnectionState::Connecting => "SikaDive —Connecting…",
+        ConnectionState::Demo => "SikaDive —Overlay preview",
         ConnectionState::Disconnected => {
             if state.wake_word {
                 if state.wake_ready {
-                    return "Freefall — Listening for wake word".to_owned();
+                    return "SikaDive —Listening for wake word".to_owned();
                 }
-                return "Freefall — Starting wake word…".to_owned();
+                return "SikaDive —Starting wake word…".to_owned();
             }
-            return "Freefall".to_owned();
+            return "SikaDive".to_owned();
         }
     };
     if state.wake_word {
@@ -263,7 +263,7 @@ mod linux_impl {
         }
 
         fn title(&self) -> String {
-            "Freefall".to_owned()
+            "SikaDive".to_owned()
         }
 
         fn status(&self) -> Status {
@@ -276,7 +276,7 @@ mod linux_impl {
 
         fn tool_tip(&self) -> ToolTip {
             ToolTip {
-                title: "Freefall".to_owned(),
+                title: "SikaDive".to_owned(),
                 description: tooltip_text(self.state),
                 ..Default::default()
             }
@@ -321,7 +321,7 @@ mod linux_impl {
                 .into(),
                 MenuItem::Separator,
                 StandardItem {
-                    label: "Quit Freefall".to_owned(),
+                    label: "Quit SikaDive".to_owned(),
                     activate: Box::new(|this: &mut Self| {
                         (this.on_command)(TrayCommand::Quit);
                     }),
@@ -623,7 +623,7 @@ mod windows_impl {
 
             // Use a hidden top-level window (not HWND_MESSAGE) so TaskbarCreated
             // broadcast messages arrive if explorer.exe restarts.
-            let title = to_wide("Freefall Tray");
+            let title = to_wide("SikaDive Tray");
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -705,7 +705,7 @@ mod windows_impl {
         let vis_label = to_wide(visibility_label(state.bar_visible));
         let sess_label = to_wide(session_label(state.connection));
         let wake_lbl = to_wide(wake_label(state.wake_word, state.wake_ready));
-        let quit_label = to_wide("Quit Freefall");
+        let quit_label = to_wide("Quit SikaDive");
         let wake_flags = MF_STRING
             | if state.wake_word {
                 MF_CHECKED
@@ -848,19 +848,19 @@ mod tests {
         assert_eq!(wake_label(true, true), "Wake-word listening");
 
         let mut st = TrayState::default();
-        assert_eq!(tooltip_text(st), "Freefall");
+        assert_eq!(tooltip_text(st), "SikaDive");
 
         st.wake_word = true;
-        assert_eq!(tooltip_text(st), "Freefall — Starting wake word…");
+        assert_eq!(tooltip_text(st), "SikaDive —Starting wake word…");
 
         st.wake_ready = true;
-        assert_eq!(tooltip_text(st), "Freefall — Listening for wake word");
+        assert_eq!(tooltip_text(st), "SikaDive —Listening for wake word");
 
         st.connection = ConnectionState::Connected;
-        assert_eq!(tooltip_text(st), "Freefall — Connected (Wake-word on)");
+        assert_eq!(tooltip_text(st), "SikaDive —Connected (Wake-word on)");
 
         st.wake_word = false;
-        assert_eq!(tooltip_text(st), "Freefall — Connected");
+        assert_eq!(tooltip_text(st), "SikaDive —Connected");
     }
 
     #[test]

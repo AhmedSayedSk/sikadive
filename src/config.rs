@@ -22,6 +22,10 @@ pub const REASONING_EFFORTS: &[&str] = &["none", "xlow", "low", "medium", "high"
 pub const DEFAULT_REASONING_EFFORT: &str = "low";
 pub const DEFAULT_FPS: f64 = 10.0;
 pub const DEFAULT_MIC: bool = true;
+/// SikaDive: the control bar draws at 130% by default so text stays readable on large screens.
+pub const DEFAULT_UI_SCALE: u16 = 130;
+/// UI sizes offered in Settings, in percent.
+pub const UI_SCALES: [u16; 4] = [100, 115, 130, 150];
 pub const PLANNER_INTERVAL: std::ops::RangeInclusive<u64> = 5..=3600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -175,6 +179,9 @@ impl WakeWordSetting {
 pub struct ConfigFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bar_theme: Option<BarTheme>,
+    /// Control bar UI size in percent (SikaDive). Scales text, controls and the window together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui_scale: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_to_tray: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -550,6 +557,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut cfg = ConfigFile {
             bar_theme: Some(BarTheme::Dark),
+            ui_scale: Some(150),
             close_to_tray: Some(true),
             mic: Some(true),
             mic_device: Some("alsa_input.usb-Blue_Yeti-00.mono-fallback".into()),
